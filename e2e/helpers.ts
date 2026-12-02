@@ -53,3 +53,16 @@ export async function expectProgress(page: Page, cursor: number, errors = 0): Pr
   await expect(passage).toHaveAttribute('data-cursor', String(cursor));
   await expect(passage).toHaveAttribute('data-errors', String(errors));
 }
+
+/**
+ * Move focus to the control with this name from the keyboard, the way a
+ * keyboard user does: Shift+Tab, since Tab in the typing field switches mode.
+ */
+export async function tabTo(page: Page, name: RegExp): Promise<void> {
+  for (let i = 0; i < 25; i++) {
+    const label = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
+    if (name.test(label)) return;
+    await page.keyboard.press('Shift+Tab');
+  }
+  throw new Error(`Tab never reached ${name}`);
+}

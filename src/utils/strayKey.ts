@@ -1,7 +1,10 @@
 // A key pressed while focus sits on something other than a text field, such
 // as the theme button right after a mouse pick, belongs to the passage. The
-// typing surfaces use this to take the key and deliver it themselves, so the
-// first letter after a header control is typed instead of lost.
+// typing surfaces use this to take the key, so the first letter after a
+// header control is typed instead of lost.
+
+/** Things that Space presses. Enter never counts as typing, so it needs no list. */
+const PRESSABLE = 'button, a[href], summary, [role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="radio"], [role="tab"], [role="option"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="treeitem"]';
 
 /** True when this keydown should be handed to the typing surface. */
 export function isStrayTypingKey(e: KeyboardEvent): boolean {
@@ -17,5 +20,8 @@ export function isStrayTypingKey(e: KeyboardEvent): boolean {
   const el = document.activeElement as HTMLElement | null;
   if (!el) return true;
   if (el.closest('[role="menu"]')) return false;
-  return !(el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+  if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable) return false;
+  // Space on a button presses it, as it would anywhere else.
+  if (e.key === ' ' && el.matches(PRESSABLE)) return false;
+  return true;
 }

@@ -456,10 +456,13 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
   }, []);
 
   // A key pressed with focus elsewhere (the theme button after a mouse pick,
-  // say) is typed too, not only used to bring focus back.
+  // say) is typed too, not only used to bring focus back. A finished quote
+  // takes no more letters, so then the keys are left where they are.
+  const completeRef = useRef(isComplete);
+  useEffect(() => { completeRef.current = isComplete; }, [isComplete]);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (!isStrayTypingKey(e)) return;
+      if (completeRef.current || !isStrayTypingKey(e)) return;
       e.preventDefault();
       inputRef.current?.focus();
       deliverKey(e.key, e.repeat, e.timeStamp);

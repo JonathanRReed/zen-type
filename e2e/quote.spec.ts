@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { readQuote, typeQuote, finishOneQuote, expectProgress, localJSON, markSeen, open } from './helpers';
+import { readQuote, typeQuote, finishOneQuote, expectProgress, localJSON, markSeen, open, tabTo } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await markSeen(page);
@@ -171,6 +171,9 @@ test('after picking a theme from the keyboard, the first key is typed too', asyn
   await open(page, '/quote/');
   const text = await readQuote(page);
   const toggle = page.getByRole('button', { name: /theme, toggle theme/ });
+  const themeClass = () => page.evaluate(() => [...document.documentElement.classList].find(c => c.startsWith('theme-')));
+  const before = await themeClass();
+  expect(before).toBeTruthy();
   await toggle.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('menu', { name: 'Color themes' })).toBeVisible();
@@ -178,6 +181,7 @@ test('after picking a theme from the keyboard, the first key is typed too', asyn
   await page.keyboard.press('Enter');
   await expect(page.getByRole('menu', { name: 'Color themes' })).toHaveCount(0);
   await expect(toggle).toBeFocused();
+  await expect.poll(themeClass).not.toBe(before);
 
   await typeQuote(page, text);
   await expect(page.locator('.result')).toBeVisible();
@@ -205,4 +209,28 @@ test('changing the theme leaves nothing in the console', async ({ page }) => {
   }
   await page.waitForTimeout(800);
   expect(problems).toEqual([]);
+});
+
+// Space and Enter on a header control press it; neither is typed into the passage.
+test('Space and Enter press a header button reached with Tab', async ({ page }) => {
+  await open(page, '/quote/');
+  await tabTo(page, /sound effects/);
+  const sound = page.locator('header button[aria-pressed]');
+  const pressed = await sound.getAttribute('aria-pressed');
+  await page.keyboard.press(' ');
+  await expect(sound).not.toHaveAttribute('aria-pressed', pressed!);
+  await expect(sound).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(sound).toHaveAttribute('aria-pressed', pressed!);
+  await expect(sound).toBeFocused();
+  await expectProgress(page, 0, 0);
+});
+
+test('a finished quote leaves letters on the button that holds focus', async ({ page }) => {
+  await open(page, '/quote/');
+  await finishOneQuote(page);
+  const again = page.locator('.result').getByRole('button', { name: 'Type again' });
+  await again.focus();
+  await page.keyboard.press('a');
+  await expect(again).toBeFocused();
 });
