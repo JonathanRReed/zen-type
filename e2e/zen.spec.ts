@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { localJSON, markSeen, open } from './helpers';
+import { localJSON, markSeen, open, tabTo } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await markSeen(page);
@@ -98,4 +98,35 @@ test('after picking a theme with the mouse, the first word is written whole', as
     return all.map(d => d.body);
   });
   expect(bodies.some(b => b.startsWith('still water'))).toBe(true);
+});
+
+test('Space and Enter press a header button reached with Tab, and write nothing', async ({ page }) => {
+  await open(page, '/zen/');
+  const input = page.getByLabel('Free-flow typing input');
+  await tabTo(page, /sound effects/);
+  const sound = page.locator('header button[aria-pressed]');
+  const pressed = await sound.getAttribute('aria-pressed');
+  await page.keyboard.press(' ');
+  await expect(sound).not.toHaveAttribute('aria-pressed', pressed!);
+  await expect(sound).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(sound).toHaveAttribute('aria-pressed', pressed!);
+  await expect(sound).toBeFocused();
+  await expect(input).toHaveValue('');
+});
+
+test('Backspace on a header control takes back a whole emoji, and a key replaces the selection', async ({ page }) => {
+  await open(page, '/zen/');
+  const input = page.getByLabel('Free-flow typing input');
+  await page.keyboard.type('hi', { delay: 20 });
+  await page.keyboard.insertText('🙂');
+  await expect(input).toHaveValue('hi🙂');
+  await page.getByRole('button', { name: /theme, toggle theme/ }).focus();
+  await page.keyboard.press('Backspace');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('hi');
+  await input.evaluate((el: HTMLInputElement) => el.setSelectionRange(0, 2));
+  await page.getByRole('button', { name: /theme, toggle theme/ }).focus();
+  await page.keyboard.press('o');
+  await expect(input).toHaveValue('o');
 });

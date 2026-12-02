@@ -451,7 +451,8 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     markDraftDirty();
   }, [spawnToken, markDraftDirty, ensureDraftInitialized, pulseInput]);
 
-  const applyValue = useCallback((newValue: string) => {
+  const handleInput = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const newValue = e.target.value;
     const { width } = sizeRef.current;
     markTyping();
     if (newValue.length > inputValue.length) {
@@ -467,10 +468,6 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       setInputValue(newValue);
     }
   }, [commitWord, emitBurst, inputValue.length, launchY]);
-
-  const handleInput = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    applyValue(e.target.value);
-  }, [applyValue]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
     if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key !== 'Tab' && e.key !== 'Escape') {
@@ -492,25 +489,26 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
   }, []);
 
   // A key pressed with focus elsewhere (the theme button after a mouse pick,
-  // say) is written too, the same as if the line had held focus.
+  // say) is written too. Moving focus before the key lands lets the browser
+  // type it into the line itself, so the line's own selection, emoji and
+  // Backspace all behave as they would there. Only what the line cannot do
+  // by itself is done here: the sound, and Backspace into the transcript.
   const strayKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   useEffect(() => {
     strayKeyRef.current = (e: KeyboardEvent) => {
       audio.keyDown(e.key, { repeat: e.repeat });
-      if (e.key !== 'Backspace') {
-        applyValue(inputValue + e.key);
-      } else if (inputValue.length > 0) {
-        applyValue(inputValue.slice(0, -1));
-      } else if (transcriptRef.current.length > 0) {
-        transcriptRef.current = transcriptRef.current.slice(0, -1);
-        markDraftDirty();
+      if (e.key === 'Backspace' && inputValue.length === 0) {
+        e.preventDefault();
+        if (transcriptRef.current.length > 0) {
+          transcriptRef.current = transcriptRef.current.slice(0, -1);
+          markDraftDirty();
+        }
       }
     };
-  }, [applyValue, inputValue, markDraftDirty]);
+  }, [inputValue.length, markDraftDirty]);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (!isStrayTypingKey(e)) return;
-      e.preventDefault();
       inputRef.current?.focus();
       strayKeyRef.current(e);
     };
