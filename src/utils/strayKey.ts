@@ -17,6 +17,9 @@ export function isStrayTypingKey(e: KeyboardEvent): boolean {
   if (e.key.length !== 1 && e.key !== 'Backspace') return false;
   // An open dialog owns the keyboard, and an open menu has its own keys.
   if (document.querySelector('[role="dialog"][aria-modal="true"]')) return false;
+  // The theme menu is only in the page while it is open; focus can leave it
+  // with Tab and it stays open, and a letter should not be typed behind it.
+  if (document.querySelector('[role="menu"]')) return false;
   const el = document.activeElement as HTMLElement | null;
   if (!el) return true;
   if (el.closest('[role="menu"]')) return false;

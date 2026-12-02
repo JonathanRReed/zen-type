@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getSettings, updateSettings, THEME_NAMES, THEME_COLORS, type Settings, type ThemeName } from '../utils/storage';
+import { getSettings, subscribeSettings, updateSettings, THEME_NAMES, THEME_COLORS, type Settings, type ThemeName } from '../utils/storage';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { IconCheck } from './icons';
 
@@ -77,6 +77,8 @@ const ThemeToggle: React.FC = () => {
   // Keeps html[data-motion] in sync with the setting and the OS preference.
   useMotionPreference({ syncAttribute: true });
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  // True while this tab's own pick is being written to the settings store.
+  const pickingHere = useRef(false);
   const current = THEMES.find(t => t.name === theme) ?? THEMES[0]!;
 
   const focusToggle = () => {
@@ -121,24 +123,37 @@ const ThemeToggle: React.FC = () => {
     const timer = window.setTimeout(() => {
       window.dispatchEvent(new CustomEvent('themeChanged', { detail: settings.theme }));
     }, 0);
-    const onSettings = (e: Event) => {
-      const next = (e as CustomEvent).detail as Settings;
-      if (next.theme) {
-        setTheme(next.theme);
-        applyTheme(next.theme);
+    // The settings store, not the settingsChanged window event: the store also
+    // hears a change made in another tab, and the scene behind the page
+    // follows the store. Listening to the same thing keeps the two together.
+    let shown: ThemeName = settings.theme;
+    const unsubscribe = subscribeSettings((next: Settings) => {
+      if (!next.theme) return;
+      setTheme(next.theme);
+      applyTheme(next.theme);
+      // A pick in this tab announces itself in choose(). A change that came
+      // from elsewhere still has to tell the typing surfaces to re-read the
+      // palette, once.
+      if (next.theme !== shown && !pickingHere.current) {
+        window.dispatchEvent(new CustomEvent('themeChanged', { detail: next.theme }));
       }
-    };
-    window.addEventListener('settingsChanged', onSettings);
+      shown = next.theme;
+    });
     return () => {
       window.clearTimeout(timer);
-      window.removeEventListener('settingsChanged', onSettings);
+      unsubscribe();
     };
   }, []);
 
   const choose = (next: ThemeName) => {
     setTheme(next);
     applyTheme(next);
-    updateSettings({ theme: next });
+    pickingHere.current = true;
+    try {
+      updateSettings({ theme: next });
+    } finally {
+      pickingHere.current = false;
+    }
     window.dispatchEvent(new CustomEvent('themeChanged', { detail: next }));
     setIsOpen(false);
     focusToggle();

@@ -19,6 +19,7 @@ import { publishLiveStats, resetLiveStats } from '../utils/liveStats';
 import { markTyping, clearTyping } from '../utils/focusMode';
 import { IconClose } from './icons';
 import { isStrayTypingKey } from '../utils/strayKey';
+import { dropLastGrapheme } from '../utils/graphemes';
 
 // Zen mode: every committed word becomes a token that rises and fades on a
 // 2D canvas. The ambient scene behind it is the AmbientLayer's job; this file
@@ -479,7 +480,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       setInputValue('');
     }
     if (e.key === 'Backspace' && inputValue.length === 0 && transcriptRef.current.length > 0) {
-      transcriptRef.current = transcriptRef.current.slice(0, -1);
+      transcriptRef.current = dropLastGrapheme(transcriptRef.current);
       markDraftDirty();
     }
   }, [inputValue, commitWord, markDraftDirty]);
@@ -500,7 +501,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       if (e.key === 'Backspace' && inputValue.length === 0) {
         e.preventDefault();
         if (transcriptRef.current.length > 0) {
-          transcriptRef.current = transcriptRef.current.slice(0, -1);
+          transcriptRef.current = dropLastGrapheme(transcriptRef.current);
           markDraftDirty();
         }
       }

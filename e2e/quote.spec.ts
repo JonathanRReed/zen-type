@@ -234,3 +234,18 @@ test('a finished quote leaves letters on the button that holds focus', async ({ 
   await page.keyboard.press('a');
   await expect(again).toBeFocused();
 });
+
+test('a theme picked in another tab reaches this one whole, scene and page together', async ({ page, context }) => {
+  await markSeen(page);
+  await open(page, '/');
+  const before = await page.evaluate(() => document.documentElement.className);
+  const other = await context.newPage();
+  await other.goto('/');
+  await other.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem('zt.settings') || '{}');
+    localStorage.setItem('zt.settings', JSON.stringify({ ...raw, theme: 'Ember' }));
+  });
+  await expect(page.locator('html.theme-ember')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.className)).not.toBe(before);
+  await other.close();
+});
