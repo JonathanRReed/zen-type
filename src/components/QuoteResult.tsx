@@ -1,5 +1,6 @@
 import React from 'react';
 import AnimatedNumber from './AnimatedNumber';
+import { mistakesSentence } from '../utils/typingEngine';
 
 interface QuoteResultProps {
   wpm: number;
@@ -43,7 +44,7 @@ const QuoteResult: React.FC<QuoteResultProps> = (props) => (
       </div>
     </dl>
     <p className="result-note">
-      <span>{props.mistakes ? `${props.mistakes.charAt(0).toUpperCase()}${props.mistakes.slice(1)}.` : 'No mistakes.'}</span>
+      <span>{mistakesSentence(props.mistakes)}</span>
       {props.personalBest && <em> Your fastest yet.</em>}
       {props.streak > 1 && <em> Day {props.streak} in a row.</em>}
     </p>

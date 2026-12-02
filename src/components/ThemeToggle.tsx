@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getSettings, updateSettings, THEME_NAMES, THEME_COLORS, type Settings, type ThemeName } from '../utils/storage';
+import { getSettings, subscribeSettings, updateSettings, THEME_NAMES, THEME_COLORS, type Settings, type ThemeName } from '../utils/storage';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { IconCheck } from './icons';
 
-type ViewTransitionStart = (cb: () => void) => { finished: Promise<void> };
+type ViewTransitionStart = (cb: () => void) => { finished: Promise<void>; ready: Promise<void>; updateCallbackDone: Promise<void> };
 
 /** Picker order, and the two colours each scene is known by. */
 export const THEMES: ReadonlyArray<{ name: ThemeName; note: string; swatch: [string, string] }> = [
@@ -27,20 +27,43 @@ const applyThemeClass = (theme: ThemeName) => {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLORS[theme]);
 };
 
+// The theme a running view transition is about to apply. A pick reaches
+// applyTheme twice (directly, then through settingsChanged) before the class
+// lands, and a second transition for the same theme would skip the first.
+let pendingTheme: ThemeName | null = null;
+/** The transition that set pendingTheme; only its own end may clear it. */
+let pendingTransition: object | null = null;
+
 const applyTheme = (theme: ThemeName) => {
   const root = document.documentElement;
   // Already applied (the pre-paint bootstrap in SEO.astro does this on load):
   // nothing to animate, and a view transition here would snapshot the page
   // before the scene has painted.
-  if (root.classList.contains(themeClass(theme))) return;
+  if (pendingTheme === theme) return;
+  if (pendingTheme === null && root.classList.contains(themeClass(theme))) return;
 
   const doc = document as Document & { startViewTransition?: ViewTransitionStart };
   const reduced = root.getAttribute('data-motion') === 'off';
   if (doc.startViewTransition && !reduced) {
     root.setAttribute('data-transition-theme', themeClass(theme));
-    doc.startViewTransition(() => applyThemeClass(theme)).finished
-      .catch(() => { /* superseded by a newer transition */ })
-      .finally(() => root.removeAttribute('data-transition-theme'));
+    pendingTheme = theme;
+    const transition = doc.startViewTransition(() => applyThemeClass(theme));
+    pendingTransition = transition;
+    // A quick second pick skips this transition, and a skipped transition
+    // rejects all three of its promises. The theme still applies; only the
+    // crossfade is dropped, so none of them is an error.
+    const ignore = () => { /* superseded by a newer transition */ };
+    transition.ready.catch(ignore);
+    transition.updateCallbackDone.catch(ignore);
+    transition.finished
+      .catch(ignore)
+      .finally(() => {
+        // A quick A, B, A pick ends the first A after the second has begun.
+        if (pendingTransition !== transition) return;
+        pendingTransition = null;
+        pendingTheme = null;
+        root.removeAttribute('data-transition-theme');
+      });
   } else {
     applyThemeClass(theme);
   }
@@ -54,6 +77,8 @@ const ThemeToggle: React.FC = () => {
   // Keeps html[data-motion] in sync with the setting and the OS preference.
   useMotionPreference({ syncAttribute: true });
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  // True while this tab's own pick is being written to the settings store.
+  const pickingHere = useRef(false);
   const current = THEMES.find(t => t.name === theme) ?? THEMES[0]!;
 
   const focusToggle = () => {
@@ -98,24 +123,37 @@ const ThemeToggle: React.FC = () => {
     const timer = window.setTimeout(() => {
       window.dispatchEvent(new CustomEvent('themeChanged', { detail: settings.theme }));
     }, 0);
-    const onSettings = (e: Event) => {
-      const next = (e as CustomEvent).detail as Settings;
-      if (next.theme) {
-        setTheme(next.theme);
-        applyTheme(next.theme);
+    // The settings store, not the settingsChanged window event: the store also
+    // hears a change made in another tab, and the scene behind the page
+    // follows the store. Listening to the same thing keeps the two together.
+    let shown: ThemeName = settings.theme;
+    const unsubscribe = subscribeSettings((next: Settings) => {
+      if (!next.theme) return;
+      setTheme(next.theme);
+      applyTheme(next.theme);
+      // A pick in this tab announces itself in choose(). A change that came
+      // from elsewhere still has to tell the typing surfaces to re-read the
+      // palette, once.
+      if (next.theme !== shown && !pickingHere.current) {
+        window.dispatchEvent(new CustomEvent('themeChanged', { detail: next.theme }));
       }
-    };
-    window.addEventListener('settingsChanged', onSettings);
+      shown = next.theme;
+    });
     return () => {
       window.clearTimeout(timer);
-      window.removeEventListener('settingsChanged', onSettings);
+      unsubscribe();
     };
   }, []);
 
   const choose = (next: ThemeName) => {
     setTheme(next);
     applyTheme(next);
-    updateSettings({ theme: next });
+    pickingHere.current = true;
+    try {
+      updateSettings({ theme: next });
+    } finally {
+      pickingHere.current = false;
+    }
     window.dispatchEvent(new CustomEvent('themeChanged', { detail: next }));
     setIsOpen(false);
     focusToggle();

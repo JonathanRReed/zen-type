@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { readQuote, typeQuote, finishOneQuote, expectProgress, localJSON, markSeen, open } from './helpers';
+import { readQuote, typeQuote, finishOneQuote, expectProgress, localJSON, markSeen, open, tabTo } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await markSeen(page);
@@ -148,4 +148,104 @@ test('the source of the quote is shown under it', async ({ page }) => {
   const credit = page.locator('astro-island .passage-credit');
   await expect(credit).toBeVisible();
   expect((await credit.textContent() ?? '').trim().length).toBeGreaterThan(3);
+});
+
+// The first key after a header control used to only bring focus back, so the
+// whole passage was judged one key off.
+test('after picking a theme with the mouse, the first key is typed and the quote finishes clean', async ({ page }) => {
+  await open(page, '/quote/');
+  const text = await readQuote(page);
+  await page.getByRole('button', { name: /theme, toggle theme/ }).click();
+  await page.getByRole('menu', { name: 'Color themes' }).getByRole('button', { name: 'Ember' }).click();
+  await expect(page.locator('html')).toHaveClass(/theme-ember/);
+  await expect(page.getByRole('button', { name: /theme, toggle theme/ })).toBeFocused();
+
+  await typeQuote(page, text.slice(0, 5));
+  await expectProgress(page, 5, 0);
+  await typeQuote(page, text.slice(5));
+  await expect(page.locator('.result')).toBeVisible();
+  await expect(page.locator('.result-note')).toContainText('No mistakes.');
+});
+
+test('after picking a theme from the keyboard, the first key is typed too', async ({ page }) => {
+  await open(page, '/quote/');
+  const text = await readQuote(page);
+  const toggle = page.getByRole('button', { name: /theme, toggle theme/ });
+  const themeClass = () => page.evaluate(() => [...document.documentElement.classList].find(c => c.startsWith('theme-')));
+  const before = await themeClass();
+  expect(before).toBeTruthy();
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menu', { name: 'Color themes' })).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menu', { name: 'Color themes' })).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await expect.poll(themeClass).not.toBe(before);
+
+  await typeQuote(page, text);
+  await expect(page.locator('.result')).toBeVisible();
+  await expect(page.locator('.result-note')).toContainText('No mistakes.');
+});
+
+test('Backspace pressed on a header control rewinds the passage', async ({ page }) => {
+  await open(page, '/quote/');
+  const text = await readQuote(page);
+  await typeQuote(page, text.slice(0, 3));
+  await page.getByRole('button', { name: /theme, toggle theme/ }).focus();
+  await page.keyboard.press('Backspace');
+  await expectProgress(page, 2, 0);
+});
+
+test('changing the theme leaves nothing in the console', async ({ page }) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
+  await open(page, '/quote/');
+  for (const name of ['Ember', 'Washi', 'Void']) {
+    await page.getByRole('button', { name: /theme, toggle theme/ }).click();
+    await page.getByRole('menu', { name: 'Color themes' }).getByRole('button', { name }).click();
+    await expect(page.locator('html')).toHaveClass(new RegExp(`theme-${name.toLowerCase()}`));
+  }
+  await page.waitForTimeout(800);
+  expect(problems).toEqual([]);
+});
+
+// Space and Enter on a header control press it; neither is typed into the passage.
+test('Space and Enter press a header button reached with Tab', async ({ page }) => {
+  await open(page, '/quote/');
+  await tabTo(page, /sound effects/);
+  const sound = page.locator('header button[aria-pressed]');
+  const pressed = await sound.getAttribute('aria-pressed');
+  await page.keyboard.press(' ');
+  await expect(sound).not.toHaveAttribute('aria-pressed', pressed!);
+  await expect(sound).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(sound).toHaveAttribute('aria-pressed', pressed!);
+  await expect(sound).toBeFocused();
+  await expectProgress(page, 0, 0);
+});
+
+test('a finished quote leaves letters on the button that holds focus', async ({ page }) => {
+  await open(page, '/quote/');
+  await finishOneQuote(page);
+  const again = page.locator('.result').getByRole('button', { name: 'Type again' });
+  await again.focus();
+  await page.keyboard.press('a');
+  await expect(again).toBeFocused();
+});
+
+test('a theme picked in another tab reaches this one whole, scene and page together', async ({ page, context }) => {
+  await markSeen(page);
+  await open(page, '/');
+  const before = await page.evaluate(() => document.documentElement.className);
+  const other = await context.newPage();
+  await other.goto('/');
+  await other.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem('zt.settings') || '{}');
+    localStorage.setItem('zt.settings', JSON.stringify({ ...raw, theme: 'Ember' }));
+  });
+  await expect(page.locator('html.theme-ember')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.className)).not.toBe(before);
+  await other.close();
 });

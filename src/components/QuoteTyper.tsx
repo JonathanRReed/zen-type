@@ -22,6 +22,7 @@ import { publishLiveStats, resetLiveStats } from '../utils/liveStats';
 import { downloadShareCard } from '../utils/shareCard';
 import { markTyping, clearTyping } from '../utils/focusMode';
 import { INITIAL_TYPING, typingReducer, typedRuns, describeMistakes } from '../utils/typingEngine';
+import { isStrayTypingKey } from '../utils/strayKey';
 
 const STATIC_FALLBACK_QUOTES = getFallbackQuotes();
 
@@ -331,15 +332,21 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
     dispatch({ type: 'backspace' });
   }, []);
 
+  /** One keystroke, a character or Backspace, as typed on a physical keyboard. */
+  const deliverKey = useCallback((key: string, repeat: boolean, timeStamp: number) => {
+    audio.keyDown(key, { repeat });
+    handledKeydownAtRef.current = timeStamp;
+    if (key === 'Backspace') backspace();
+    else typeCharacter(key, timeStamp);
+  }, [backspace, typeCharacter]);
+
   // Desktop path: keydown carries the character with the least latency.
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.nativeEvent.isComposing || composingRef.current) return;
     if (e.key === 'Backspace') {
       e.preventDefault();
-      audio.keyDown('Backspace', { repeat: e.repeat });
-      handledKeydownAtRef.current = e.timeStamp;
-      backspace();
+      deliverKey('Backspace', e.repeat, e.timeStamp);
       return;
     }
     if (e.key === 'Enter') {
@@ -353,9 +360,7 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
     if (e.key === 'Tab' || e.key === 'Escape') return;
     if (e.key.length === 1) {
       e.preventDefault();
-      audio.keyDown(e.key, { repeat: e.repeat });
-      handledKeydownAtRef.current = e.timeStamp;
-      typeCharacter(e.key, e.timeStamp);
+      deliverKey(e.key, e.repeat, e.timeStamp);
       return;
     }
     if (e.key === 'Shift' || e.key === 'CapsLock') {
@@ -450,20 +455,21 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
     };
   }, []);
 
+  // A key pressed with focus elsewhere (the theme button after a mouse pick,
+  // say) is typed too, not only used to bring focus back. A finished quote
+  // takes no more letters, so then the keys are left where they are.
+  const completeRef = useRef(isComplete);
+  useEffect(() => { completeRef.current = isComplete; }, [isComplete]);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      const el = document.activeElement as HTMLElement | null;
-      const inField = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
-      if (!inField && (e.key.length === 1 || e.key === 'Backspace')) {
-        e.preventDefault();
-        inputRef.current?.focus();
-      }
+      if (completeRef.current || !isStrayTypingKey(e)) return;
+      e.preventDefault();
+      inputRef.current?.focus();
+      deliverKey(e.key, e.repeat, e.timeStamp);
     };
     window.addEventListener('keydown', handler, { capture: true });
     return () => window.removeEventListener('keydown', handler, { capture: true });
-  }, []);
+  }, [deliverKey]);
 
   // On touch devices a programmatic focus() at load does not open the
   // keyboard, so the tap prompt stays until the first real tap or keystroke.
@@ -500,6 +506,7 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
       accuracy: accuracyValue,
       ...(completion?.streak ? { streak: completion.streak } : {}),
       quote: activeQuote,
+      mistakes: describeMistakes(errorCounts),
       ...(active.author ? { author: active.author } : {}),
       ...(active.source ? { source: active.source } : {}),
       bestWpm: !!completion?.personalBest,

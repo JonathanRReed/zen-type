@@ -109,6 +109,11 @@ export function describeMistakes(counts: { slip: number; skip: number; extra: nu
   return parts.join(', ');
 }
 
+/** The mistakes as the result screen says them: "1 wrong key." or "No mistakes." */
+export function mistakesSentence(mistakes: string): string {
+  return mistakes ? `${mistakes.charAt(0).toUpperCase()}${mistakes.slice(1)}.` : 'No mistakes.';
+}
+
 export interface Run {
   key: string;
   kind: 'done' | 'miss';

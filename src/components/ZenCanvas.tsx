@@ -18,6 +18,8 @@ import { audio } from '../utils/audio';
 import { publishLiveStats, resetLiveStats } from '../utils/liveStats';
 import { markTyping, clearTyping } from '../utils/focusMode';
 import { IconClose } from './icons';
+import { isStrayTypingKey } from '../utils/strayKey';
+import { dropLastGrapheme } from '../utils/graphemes';
 
 // Zen mode: every committed word becomes a token that rises and fades on a
 // 2D canvas. The ambient scene behind it is the AmbientLayer's job; this file
@@ -478,13 +480,41 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       setInputValue('');
     }
     if (e.key === 'Backspace' && inputValue.length === 0 && transcriptRef.current.length > 0) {
-      transcriptRef.current = transcriptRef.current.slice(0, -1);
+      transcriptRef.current = dropLastGrapheme(transcriptRef.current);
       markDraftDirty();
     }
   }, [inputValue, commitWord, markDraftDirty]);
 
   const handleKeyUp = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
     audio.keyUp(e.key);
+  }, []);
+
+  // A key pressed with focus elsewhere (the theme button after a mouse pick,
+  // say) is written too. Moving focus before the key lands lets the browser
+  // type it into the line itself, so the line's own selection, emoji and
+  // Backspace all behave as they would there. Only what the line cannot do
+  // by itself is done here: the sound, and Backspace into the transcript.
+  const strayKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    strayKeyRef.current = (e: KeyboardEvent) => {
+      audio.keyDown(e.key, { repeat: e.repeat });
+      if (e.key === 'Backspace' && inputValue.length === 0) {
+        e.preventDefault();
+        if (transcriptRef.current.length > 0) {
+          transcriptRef.current = dropLastGrapheme(transcriptRef.current);
+          markDraftDirty();
+        }
+      }
+    };
+  }, [inputValue.length, markDraftDirty]);
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (!isStrayTypingKey(e)) return;
+      inputRef.current?.focus();
+      strayKeyRef.current(e);
+    };
+    window.addEventListener('keydown', handler, { capture: true });
+    return () => window.removeEventListener('keydown', handler, { capture: true });
   }, []);
 
   // -- animation loop -----------------------------------------------------------

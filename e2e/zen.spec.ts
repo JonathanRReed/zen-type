@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { localJSON, markSeen, open } from './helpers';
+import { localJSON, markSeen, open, tabTo } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await markSeen(page);
@@ -70,4 +70,63 @@ test('timed flow shows a countdown and can be turned off from settings', async (
     window.dispatchEvent(new StorageEvent('storage', { key: 'zt.settings' }));
   });
   await expect(page.locator('[data-flow-countdown]')).toHaveCount(0);
+});
+
+test('after picking a theme with the mouse, the first word is written whole', async ({ page }) => {
+  await open(page, '/zen/');
+  await page.getByRole('button', { name: /theme, toggle theme/ }).click();
+  await page.getByRole('menu', { name: 'Color themes' }).getByRole('button', { name: 'Forest' }).click();
+  await expect(page.locator('html')).toHaveClass(/theme-forest/);
+  const input = page.getByLabel('Free-flow typing input');
+  await expect(input).not.toBeFocused();
+
+  await page.keyboard.type('still', { delay: 20 });
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('still');
+  await page.keyboard.type(' water ', { delay: 20 });
+  await expect(input).toHaveValue('');
+  await page.waitForTimeout(1500);
+  const bodies = await page.evaluate(async () => {
+    const req = indexedDB.open('ZenTypeDrafts');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
+    const tx = db.transaction('drafts', 'readonly');
+    const all = await new Promise<Array<{ body: string }>>((resolve, reject) => {
+      const r = tx.objectStore('drafts').getAll();
+      r.onsuccess = () => resolve(r.result as Array<{ body: string }>);
+      r.onerror = () => reject(r.error);
+    });
+    return all.map(d => d.body);
+  });
+  expect(bodies.some(b => b.startsWith('still water'))).toBe(true);
+});
+
+test('Space and Enter press a header button reached with Tab, and write nothing', async ({ page }) => {
+  await open(page, '/zen/');
+  const input = page.getByLabel('Free-flow typing input');
+  await tabTo(page, /sound effects/);
+  const sound = page.locator('header button[aria-pressed]');
+  const pressed = await sound.getAttribute('aria-pressed');
+  await page.keyboard.press(' ');
+  await expect(sound).not.toHaveAttribute('aria-pressed', pressed!);
+  await expect(sound).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(sound).toHaveAttribute('aria-pressed', pressed!);
+  await expect(sound).toBeFocused();
+  await expect(input).toHaveValue('');
+});
+
+test('Backspace on a header control takes back a whole emoji, and a key replaces the selection', async ({ page }) => {
+  await open(page, '/zen/');
+  const input = page.getByLabel('Free-flow typing input');
+  await page.keyboard.type('hi', { delay: 20 });
+  await page.keyboard.insertText('🙂');
+  await expect(input).toHaveValue('hi🙂');
+  await page.getByRole('button', { name: /theme, toggle theme/ }).focus();
+  await page.keyboard.press('Backspace');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('hi');
+  await input.evaluate((el: HTMLInputElement) => el.setSelectionRange(0, 2));
+  await page.getByRole('button', { name: /theme, toggle theme/ }).focus();
+  await page.keyboard.press('o');
+  await expect(input).toHaveValue('o');
 });
