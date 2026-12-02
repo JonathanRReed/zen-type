@@ -3,7 +3,7 @@
 // straight from the browser; nothing is uploaded.
 
 import { splitSource } from './quotes';
-import { getSettings } from './storage';
+import { getSettings, THEME_NAMES } from './storage';
 import { mistakesSentence } from './typingEngine';
 import { activeScene } from '../lib/ambient/still';
 
@@ -50,8 +50,21 @@ const VEIL_STEPS: ReadonlyArray<readonly [number, number, number]> = [
  * boxes agrees with one on the glyphs themselves.
  */
 const CONTRAST_MARGIN = 1.03;
-/** Washi's frame: wide enough that its sun lands on the card's right edge. */
-const WASHI_FRAME_WIDTH = 1500;
+/** Where the scene's frame lies on the card, in card units; drawn at one pixel per unit. */
+interface Frame { x: number; y: number; w: number; h: number }
+const FULL_FRAME: Frame = { x: 0, y: 0, w: WIDTH, h: HEIGHT };
+/**
+ * Washi's red sun is its signature. The shader stamps it at four fifths of
+ * the frame's width and 0.19 of its height from the top, with an edge at
+ * 0.064 of the height. This frame, wider than the card and cropped to its
+ * right part, sets the whole disc in the open band between the wordmark and
+ * the address, upper right of the passage as on the page, and clear of the
+ * first line at every size.
+ */
+const WASHI_FRAME: Frame = { x: -800, y: -49, w: 2000, h: 680 };
+const sunOf = (f: Frame) => ({ x: f.x + 0.8 * f.w, y: f.y + 0.19 * f.h, inner: 0.058 * f.h, outer: 0.078 * f.h });
+/** Samples taken under the type when judging the veil: enough for its percentiles, few enough to stay quick. */
+const CONTRAST_SAMPLES = 40_000;
 
 const SANS = "'Hanken Grotesk', 'Avenir Next', 'Segoe UI', system-ui, sans-serif";
 
@@ -148,6 +161,50 @@ export function cardFigures(input: Pick<ShareCardInput, 'timeSec' | 'wpm' | 'acc
   return figures;
 }
 
+/** The least room between the sentence and the figures. */
+export const ROW_GAP = 40;
+const SENTENCE_SIZES = [30, 27, 24, 22] as const;
+
+/** The figures as they will be set, and the width of the whole line. */
+export function measureFigures(ctx: CanvasRenderingContext2D, input: Pick<ShareCardInput, 'timeSec' | 'wpm' | 'accuracy' | 'streak'>): { items: Figure[]; width: number } {
+  const items = cardFigures(input).map(f => {
+    ctx.font = f.quiet ? LABEL_FONT : VALUE_FONT;
+    const valueWidth = ctx.measureText(f.value).width;
+    ctx.font = LABEL_FONT;
+    return { ...f, valueWidth, labelWidth: ctx.measureText(f.label).width };
+  });
+  return { items, width: items.reduce((sum, f, i) => sum + f.valueWidth + 7 + f.labelWidth + (i ? 34 : 0), 0) };
+}
+
+/**
+ * The sentence at the largest size that fits beside the figures. Past the
+ * smallest size it is cut at a word, with an ellipsis, so it never runs
+ * under them.
+ */
+export function fitSentence(ctx: CanvasRenderingContext2D, text: string, room: number): { text: string; size: number } {
+  const fits = (t: string) => ctx.measureText(t).width <= room;
+  for (const size of SENTENCE_SIZES) {
+    ctx.font = `400 ${size}px ${SERIF}`;
+    if (fits(text)) return { text, size };
+  }
+  const size = SENTENCE_SIZES[SENTENCE_SIZES.length - 1] ?? 22;
+  ctx.font = `400 ${size}px ${SERIF}`;
+  // Whole clauses first ("12 wrong keys, 3 early spaces…"), then words.
+  const clauses = text.replace(/\.$/, '').split(', ');
+  for (let n = clauses.length - 1; n > 0; n--) {
+    const cut = `${clauses.slice(0, n).join(', ')}…`;
+    if (fits(cut)) return { text: cut, size };
+  }
+  const words = text.split(' ');
+  for (let n = words.length - 1; n > 0; n--) {
+    const cut = `${words.slice(0, n).join(' ').replace(/[\s,.;:]+$/, '')}…`;
+    if (fits(cut)) return { text: cut, size };
+  }
+  let cut = text;
+  while (cut.length > 0 && !fits(`${cut}…`)) cut = cut.slice(0, -1);
+  return { text: cut ? `${cut}…` : '', size };
+}
+
 interface Box { x: number; y: number; w: number; h: number }
 
 interface Colors { floor: string; base: string; ink: string; accent: string; gold: string }
@@ -166,7 +223,9 @@ interface Layout {
 
 const ADDRESS = 'zentype.jonathanrreed.com';
 const VALUE_FONT = `400 30px ${SERIF}`;
-const LABEL_FONT = `400 19px ${SANS}`;
+/** The figures' labels and the streak: still the quietest type, but legible on a phone. */
+const LABEL_FONT = `400 22px ${SANS}`;
+const LABEL_INK = 68;
 const CREDIT_FONTS = [`400 24px ${SERIF}`, `italic 400 24px ${SERIF}`, `400 24px ${SERIF}`] as const;
 
 /** Measure everything before anything is drawn, so the ground knows where the type goes. */
@@ -192,22 +251,10 @@ function layoutCard(ctx: CanvasRenderingContext2D, input: ShareCardInput): Layou
     creditWidth += ctx.measureText(text).width + 16;
   });
 
-  const items = cardFigures(input).map(f => {
-    ctx.font = f.quiet ? LABEL_FONT : VALUE_FONT;
-    const valueWidth = ctx.measureText(f.value).width;
-    ctx.font = LABEL_FONT;
-    return { ...f, valueWidth, labelWidth: ctx.measureText(f.label).width };
-  });
-  const figuresWidth = items.reduce((sum, f, i) => sum + f.valueWidth + 7 + f.labelWidth + (i ? 34 : 0), 0);
+  const { items, width: figuresWidth } = measureFigures(ctx, input);
 
-  const text = cardSentence(input);
-  const room = WIDTH - MARGIN * 2 - figuresWidth - 40;
-  let size = 30;
-  for (const candidate of [30, 27, 24, 22]) {
-    size = candidate;
-    ctx.font = `400 ${candidate}px ${SERIF}`;
-    if (ctx.measureText(text).width <= room) break;
-  }
+  const room = WIDTH - MARGIN * 2 - figuresWidth - ROW_GAP;
+  const { text, size } = fitSentence(ctx, cardSentence(input), room);
   ctx.font = `400 ${size}px ${SERIF}`;
   const sentenceWidth = ctx.measureText(text).width;
 
@@ -264,115 +311,152 @@ const LINEAR = Array.from({ length: 256 }, (_, v) => {
 const luminance = (r: number, g: number, b: number): number =>
   0.2126 * (LINEAR[r] ?? 0) + 0.7152 * (LINEAR[g] ?? 0) + 0.0722 * (LINEAR[b] ?? 0);
 
-/** The ink's contrast against the ground under the type, at the 1st, 5th and 50th percentile. */
-function contrastUnder(ctx: CanvasRenderingContext2D, boxes: Box[], ink: string): number[] {
+/** Points under the type, spread evenly and bounded in number, as pixel offsets on a card-sized canvas. */
+function samplePoints(boxes: Box[]): Uint32Array {
+  const spans = boxes.map(b => ({
+    x0: Math.max(0, Math.floor(b.x)),
+    x1: Math.min(WIDTH, Math.ceil(b.x + b.w)),
+    y0: Math.max(0, Math.floor(b.y)),
+    y1: Math.min(HEIGHT, Math.ceil(b.y + b.h)),
+  }));
+  const area = spans.reduce((sum, r) => sum + Math.max(0, r.x1 - r.x0) * Math.max(0, r.y1 - r.y0), 0);
+  const step = Math.max(1, Math.ceil(Math.sqrt(area / CONTRAST_SAMPLES)));
+  const points: number[] = [];
+  for (const { x0, x1, y0, y1 } of spans) {
+    for (let y = y0; y < y1; y += step) {
+      for (let x = x0; x < x1; x += step) points.push(y * WIDTH + x);
+    }
+  }
+  return Uint32Array.from(points);
+}
+
+/** The 1st, 5th and 50th percentile of the ink's contrast over these colours (r, g, b per point). */
+function contrastOf(rgb: Float32Array, ink: string): number[] {
   const hex = /^#([0-9a-f]{6})$/i.exec(ink.trim())?.[1] ?? 'f1ece2';
   const n = parseInt(hex, 16);
   const inkL = luminance((n >> 16) & 255, (n >> 8) & 255, n & 255);
-  const { data, width, height } = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
-  const spans = boxes.map(b => ({
-    x0: Math.max(0, Math.floor(b.x)),
-    x1: Math.min(width, Math.ceil(b.x + b.w)),
-    y0: Math.max(0, Math.floor(b.y)),
-    y1: Math.min(height, Math.ceil(b.y + b.h)),
-  }));
-  const values = new Float64Array(spans.reduce((sum, r) => sum + Math.max(0, r.x1 - r.x0) * Math.max(0, r.y1 - r.y0), 0));
-  let i = 0;
-  for (const { x0, x1, y0, y1 } of spans) {
-    for (let y = y0; y < y1; y++) {
-      for (let x = x0; x < x1; x++) {
-        const k = (y * width + x) * 4;
-        const l = luminance(data[k] ?? 0, data[k + 1] ?? 0, data[k + 2] ?? 0);
-        values[i++] = (Math.max(l, inkL) + 0.05) / (Math.min(l, inkL) + 0.05);
-      }
-    }
+  const values = new Float64Array(rgb.length / 3);
+  for (let i = 0; i < values.length; i++) {
+    const l = luminance(Math.round(rgb[i * 3] ?? 0), Math.round(rgb[i * 3 + 1] ?? 0), Math.round(rgb[i * 3 + 2] ?? 0));
+    values[i] = (Math.max(l, inkL) + 0.05) / (Math.min(l, inkL) + 0.05);
   }
   values.sort();
   const at = (q: number) => values[Math.min(values.length - 1, Math.floor(values.length * q))] ?? 21;
   return [at(0.01), at(0.05), at(0.5)];
 }
 
+/** The colours at these points, as r, g, b. */
+function readPoints(ctx: CanvasRenderingContext2D, points: Uint32Array): Float32Array {
+  const { data } = ctx.getImageData(0, 0, WIDTH, HEIGHT);
+  const out = new Float32Array(points.length * 3);
+  points.forEach((p, i) => {
+    out[i * 3] = data[p * 4] ?? 0;
+    out[i * 3 + 1] = data[p * 4 + 1] ?? 0;
+    out[i * 3 + 2] = data[p * 4 + 2] ?? 0;
+  });
+  return out;
+}
+
 /**
- * The lightest veil over this frame of the scene at which the type reads at
- * least as well as on today's plain ground, judged under the type itself on
- * a copy at the card's own size (any smaller and the sparks and petals under
- * the type are averaged away before they are counted). Null when none does.
+ * The scene behind the page, ready to be laid under the card: drawn onto a
+ * scratch canvas at one pixel per card unit, read back to prove it is there,
+ * and the lightest veil found at which the type reads at least as well as on
+ * today's plain ground. Nothing touches the card until all of that holds, so
+ * a failed or unreadable still can never spoil the saved image. Null keeps
+ * today's ground.
  */
-function veilFor(card: HTMLCanvasElement, layout: Layout, c: Colors): readonly [number, number, number] | null {
-  const copy = (draw: (ctx: CanvasRenderingContext2D) => void): CanvasRenderingContext2D | null => {
-    const canvas = document.createElement('canvas');
-    canvas.width = WIDTH;
-    canvas.height = HEIGHT;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return null;
-    draw(ctx);
-    return ctx;
-  };
-  const plain = copy(ctx => paintPlainGround(ctx, c));
-  if (!plain) return null;
-  const target = contrastUnder(plain, layout.boxes, c.ink);
-  for (const step of VEIL_STEPS) {
-    const trial = copy(ctx => {
-      ctx.drawImage(card, 0, 0, WIDTH, HEIGHT);
-      ctx.fillStyle = veilGradient(ctx, c, step);
-      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+function prepareScene(layout: Layout, c: Colors, theme: string): { still: HTMLCanvasElement; frame: Frame; veil: readonly [number, number, number] } | null {
+  try {
+    if (getSettings().performanceMode) return null;
+  } catch { /* storage blocked: the setting is off */ }
+  const scene = activeScene();
+  if (!scene) return null;
+  const still = document.createElement('canvas');
+  still.width = WIDTH;
+  still.height = HEIGHT;
+  const ctx = still.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  const points = samplePoints(layout.boxes);
+
+  // Each veil alone, one column each, read in a single pass: the veil
+  // varies only from top to bottom.
+  ctx.clearRect(0, 0, WIDTH, HEIGHT);
+  VEIL_STEPS.forEach((step, i) => {
+    ctx.fillStyle = veilGradient(ctx, c, step);
+    ctx.fillRect(i, 0, 1, HEIGHT);
+  });
+  const veils = ctx.getImageData(0, 0, VEIL_STEPS.length, HEIGHT).data;
+
+  // Today's ground under the type: the contrast to keep.
+  paintPlainGround(ctx, c);
+  const target = contrastOf(readPoints(ctx, points), c.ink);
+
+  // The scene itself. A context that failed quietly draws black or nothing,
+  // and a tainted one cannot be read at all: look before trusting it.
+  const frame = theme === 'Washi' ? WASHI_FRAME : FULL_FRAME;
+  ctx.clearRect(0, 0, WIDTH, HEIGHT);
+  if (!scene.drawStill(ctx, frame.x, frame.y, frame.w, frame.h, frame.w, frame.h, theme)) return null;
+  let brightest = 0;
+  for (const fx of [0.2, 0.5, 0.8]) {
+    for (const fy of [0.2, 0.5, 0.8]) {
+      const [r = 0, g = 0, b = 0, a = 0] = ctx.getImageData(Math.floor(WIDTH * fx), Math.floor(HEIGHT * fy), 1, 1).data;
+      if (a < 255) return null;
+      brightest = Math.max(brightest, r, g, b);
+    }
+  }
+  if (brightest <= 6) return null;
+  const ground = readPoints(ctx, points);
+
+  // Each veil over the scene, worked out per point the way the canvas lays
+  // one colour over another, lightest first.
+  const veiled = new Float32Array(ground.length);
+  for (let s = 0; s < VEIL_STEPS.length; s++) {
+    points.forEach((p, i) => {
+      const k = (Math.floor(p / WIDTH) * VEIL_STEPS.length + s) * 4;
+      const a = (veils[k + 3] ?? 0) / 255;
+      for (let ch = 0; ch < 3; ch++) veiled[i * 3 + ch] = (ground[i * 3 + ch] ?? 0) * (1 - a) + (veils[k + ch] ?? 0) * a;
     });
-    if (!trial) return null;
-    const got = contrastUnder(trial, layout.boxes, c.ink);
-    if (got.every((value, i) => value >= (target[i] ?? 0) * CONTRAST_MARGIN)) return step;
+    const got = contrastOf(veiled, c.ink);
+    const step = VEIL_STEPS[s];
+    if (step && got.every((value, i) => value >= (target[i] ?? 0) * CONTRAST_MARGIN)) return { still, frame, veil: step };
   }
   return null;
 }
 
 /**
- * The scene on screen, drawn fresh for the card. False when there is none to
- * use: no WebGL, low-power mode (which promises not to spend the GPU), a lost
- * context, or a frame that came back blank.
+ * Lay the prepared scene under the card. Washi's sun is laid again over the
+ * veil, in the page's own red, fading into the veiled paper just past its
+ * edge so no ring shows where one meets the other.
  */
-function drawScene(ctx: CanvasRenderingContext2D, scale: number): boolean {
-  let theme = '';
-  try {
-    const settings = getSettings();
-    if (settings.performanceMode) return false;
-    theme = settings.theme;
-  } catch { /* storage blocked: the setting is off */ }
-  const scene = activeScene();
-  if (!scene) return false;
-  // Washi's red sun is stamped at four fifths of the frame's width, which on
-  // a card puts it under the address and into the first line. Frame it wider
-  // and keep the left part, so the sun is pressed into the right edge.
-  const frameWidth = theme === 'Washi' ? WASHI_FRAME_WIDTH : WIDTH;
-  if (!scene.drawStill(ctx, 0, 0, frameWidth, HEIGHT, frameWidth * scale, HEIGHT * scale)) return false;
-  // A context that failed quietly draws black or nothing. Look before trusting it.
-  try {
-    let brightest = 0;
-    for (const fx of [0.2, 0.5, 0.8]) {
-      for (const fy of [0.2, 0.5, 0.8]) {
-        const [r = 0, g = 0, b = 0, a = 0] = ctx.getImageData(Math.floor(WIDTH * scale * fx), Math.floor(HEIGHT * scale * fy), 1, 1).data;
-        if (a < 255) return false;
-        brightest = Math.max(brightest, r, g, b);
-      }
-    }
-    return brightest > 6;
-  } catch {
-    // A tainted canvas cannot be read back, and could not be saved either.
-    return false;
-  }
+function paintSceneGround(ctx: CanvasRenderingContext2D, scene: { still: HTMLCanvasElement; frame: Frame; veil: readonly [number, number, number] }, c: Colors): void {
+  ctx.drawImage(scene.still, 0, 0, WIDTH, HEIGHT);
+  ctx.fillStyle = veilGradient(ctx, c, scene.veil);
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  if (scene.frame === FULL_FRAME) return;
+  const sun = sunOf(scene.frame);
+  const size = Math.ceil(sun.outer * 2);
+  const patch = document.createElement('canvas');
+  patch.width = size;
+  patch.height = size;
+  const p = patch.getContext('2d');
+  if (!p) return;
+  const left = sun.x - size / 2;
+  const top = sun.y - size / 2;
+  p.drawImage(scene.still, left, top, size, size, 0, 0, size, size);
+  const mask = p.createRadialGradient(size / 2, size / 2, sun.inner, size / 2, size / 2, sun.outer);
+  mask.addColorStop(0, 'rgba(0, 0, 0, 1)');
+  mask.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  p.globalCompositeOperation = 'destination-in';
+  p.fillStyle = mask;
+  p.fillRect(0, 0, size, size);
+  ctx.drawImage(patch, left, top, size, size);
 }
 
-/** The scene under the lightest veil the type allows. False to keep today's ground. */
-function paintSceneGround(ctx: CanvasRenderingContext2D, scale: number, layout: Layout, c: Colors): boolean {
-  if (!drawScene(ctx, scale)) return false;
-  let step: readonly [number, number, number] | null;
-  try {
-    step = veilFor(ctx.canvas, layout, c);
-  } catch {
-    step = null;
-  }
-  if (!step) return false;
-  ctx.fillStyle = veilGradient(ctx, c, step);
-  ctx.fillRect(0, 0, WIDTH, HEIGHT);
-  return true;
+/** The theme on the page now, from the class on the root that the card's colours come from. Null mid-change. */
+function appliedTheme(): string | null {
+  const root = document.documentElement;
+  if (root.hasAttribute('data-transition-theme')) return null;
+  return THEME_NAMES.find(name => root.classList.contains(`theme-${name.toLowerCase()}`)) ?? null;
 }
 
 function renderShareCard(input: ShareCardInput): HTMLCanvasElement {
@@ -395,8 +479,22 @@ function renderShareCard(input: ShareCardInput): HTMLCanvasElement {
   const layout = layoutCard(ctx, input);
 
   // Ground: the scene behind the page, veiled so the type reads at least as
-  // well as on the plain card; or, without a scene, the plain card itself.
-  if (!paintSceneGround(ctx, scale, layout, c)) paintPlainGround(ctx, c);
+  // well as on the plain card; or, without a usable scene, the plain card.
+  // Any failure on the way ends at the plain card too.
+  const theme = appliedTheme();
+  let scene: ReturnType<typeof prepareScene> = null;
+  try {
+    scene = theme ? prepareScene(layout, c, theme) : null;
+  } catch {
+    scene = null;
+  }
+  try {
+    if (scene) paintSceneGround(ctx, scene, c);
+    else paintPlainGround(ctx, c);
+  } catch {
+    ctx.clearRect(0, 0, WIDTH, HEIGHT);
+    paintPlainGround(ctx, c);
+  }
 
   ctx.textBaseline = 'alphabetic';
 
@@ -441,11 +539,11 @@ function renderShareCard(input: ShareCardInput): HTMLCanvasElement {
   let fx = WIDTH - MARGIN - layout.figures.width;
   for (const f of layout.figures.items) {
     ctx.font = f.quiet ? LABEL_FONT : VALUE_FONT;
-    ctx.fillStyle = f.quiet ? mix(52) : c.ink;
+    ctx.fillStyle = f.quiet ? mix(LABEL_INK) : c.ink;
     ctx.fillText(f.value, fx, ROW_Y);
     fx += f.valueWidth + 7;
     ctx.font = LABEL_FONT;
-    ctx.fillStyle = mix(52);
+    ctx.fillStyle = mix(LABEL_INK);
     ctx.fillText(f.label, fx, ROW_Y);
     fx += f.labelWidth + 34;
   }
@@ -462,6 +560,7 @@ async function fontsReady(): Promise<void> {
       document.fonts.load(`500 28px 'Newsreader'`),
       document.fonts.load(`italic 400 24px 'Newsreader'`),
       document.fonts.load(`400 19px 'Hanken Grotesk'`),
+      document.fonts.load(`400 22px 'Hanken Grotesk'`),
     ]);
   } catch {
     // Draw with whatever is available.

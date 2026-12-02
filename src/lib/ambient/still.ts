@@ -6,9 +6,11 @@ export interface SceneStill {
   /**
    * Draw a calm still of the current scene into a 2D context, composed for a
    * `pixelWidth` x `pixelHeight` frame and placed at (x, y, w, h) in the
-   * context's own units. Returns false when there is nothing to draw.
+   * context's own units. Returns false when there is nothing to draw, or
+   * when the scene does not yet show `theme` in the colours the page has
+   * now (right after a switch, before the scene has caught up).
    */
-  drawStill(target: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, pixelWidth: number, pixelHeight: number): boolean;
+  drawStill(target: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, pixelWidth: number, pixelHeight: number, theme: string): boolean;
 }
 
 let current: SceneStill | null = null;
