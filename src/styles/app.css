@@ -670,6 +670,18 @@
     text-decoration-color: currentColor;
   }
 
+  /* A link-sized word is a small target for a thumb. The hit area grows to
+     44px tall without the word looking any different. */
+  .link-button {
+    position: relative;
+  }
+
+  .link-button::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, (100% - 44px) / 2) -0.4rem;
+  }
+
   .field {
     width: 100%;
     padding: 0.7rem 0.85rem;
