@@ -2,6 +2,8 @@
 
 A typing app with the pressure taken out. [Try it](https://zentype.jonathanrreed.com).
 
+![Quote Mode in the Void theme. A passage from Montaigne's Essays is partly typed over a night sky of violet cloud and stars.](docs/quote-mode.jpg)
+
 Quote Mode tests short passages. Zen Mode lets finished words drift off the screen while your draft stays saved. No account or application backend is required; typed content stays in the browser.
 
 Built by [Jonathan R. Reed](https://jonathanrreed.com/).
