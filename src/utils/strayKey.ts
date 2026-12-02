@@ -1,0 +1,21 @@
+// A key pressed while focus sits on something other than a text field, such
+// as the theme button right after a mouse pick, belongs to the passage. The
+// typing surfaces use this to take the key and deliver it themselves, so the
+// first letter after a header control is typed instead of lost.
+
+/** True when this keydown should be handed to the typing surface. */
+export function isStrayTypingKey(e: KeyboardEvent): boolean {
+  if (e.defaultPrevented) return false;
+  if (e.metaKey || e.ctrlKey || e.altKey) return false;
+  // Mid-composition keys belong to the IME, wherever focus is. (Its
+  // placeholder key, "Process", is not one character, so the next line
+  // leaves it alone too.)
+  if (e.isComposing) return false;
+  if (e.key.length !== 1 && e.key !== 'Backspace') return false;
+  // An open dialog owns the keyboard, and an open menu has its own keys.
+  if (document.querySelector('[role="dialog"][aria-modal="true"]')) return false;
+  const el = document.activeElement as HTMLElement | null;
+  if (!el) return true;
+  if (el.closest('[role="menu"]')) return false;
+  return !(el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+}

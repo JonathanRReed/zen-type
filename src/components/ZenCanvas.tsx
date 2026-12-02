@@ -18,6 +18,7 @@ import { audio } from '../utils/audio';
 import { publishLiveStats, resetLiveStats } from '../utils/liveStats';
 import { markTyping, clearTyping } from '../utils/focusMode';
 import { IconClose } from './icons';
+import { isStrayTypingKey } from '../utils/strayKey';
 
 // Zen mode: every committed word becomes a token that rises and fades on a
 // 2D canvas. The ambient scene behind it is the AmbientLayer's job; this file
@@ -450,8 +451,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     markDraftDirty();
   }, [spawnToken, markDraftDirty, ensureDraftInitialized, pulseInput]);
 
-  const handleInput = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const newValue = e.target.value;
+  const applyValue = useCallback((newValue: string) => {
     const { width } = sizeRef.current;
     markTyping();
     if (newValue.length > inputValue.length) {
@@ -467,6 +467,10 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       setInputValue(newValue);
     }
   }, [commitWord, emitBurst, inputValue.length, launchY]);
+
+  const handleInput = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    applyValue(e.target.value);
+  }, [applyValue]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
     if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key !== 'Tab' && e.key !== 'Escape') {
@@ -485,6 +489,33 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
 
   const handleKeyUp = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
     audio.keyUp(e.key);
+  }, []);
+
+  // A key pressed with focus elsewhere (the theme button after a mouse pick,
+  // say) is written too, the same as if the line had held focus.
+  const strayKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    strayKeyRef.current = (e: KeyboardEvent) => {
+      audio.keyDown(e.key, { repeat: e.repeat });
+      if (e.key !== 'Backspace') {
+        applyValue(inputValue + e.key);
+      } else if (inputValue.length > 0) {
+        applyValue(inputValue.slice(0, -1));
+      } else if (transcriptRef.current.length > 0) {
+        transcriptRef.current = transcriptRef.current.slice(0, -1);
+        markDraftDirty();
+      }
+    };
+  }, [applyValue, inputValue, markDraftDirty]);
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (!isStrayTypingKey(e)) return;
+      e.preventDefault();
+      inputRef.current?.focus();
+      strayKeyRef.current(e);
+    };
+    window.addEventListener('keydown', handler, { capture: true });
+    return () => window.removeEventListener('keydown', handler, { capture: true });
   }, []);
 
   // -- animation loop -----------------------------------------------------------

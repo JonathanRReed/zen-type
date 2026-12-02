@@ -149,3 +149,46 @@ test('the source of the quote is shown under it', async ({ page }) => {
   await expect(credit).toBeVisible();
   expect((await credit.textContent() ?? '').trim().length).toBeGreaterThan(3);
 });
+
+// The first key after a header control used to only bring focus back, so the
+// whole passage was judged one key off.
+test('after picking a theme with the mouse, the first key is typed and the quote finishes clean', async ({ page }) => {
+  await open(page, '/quote/');
+  const text = await readQuote(page);
+  await page.getByRole('button', { name: /theme, toggle theme/ }).click();
+  await page.getByRole('menu', { name: 'Color themes' }).getByRole('button', { name: 'Ember' }).click();
+  await expect(page.locator('html')).toHaveClass(/theme-ember/);
+  await expect(page.getByRole('button', { name: /theme, toggle theme/ })).toBeFocused();
+
+  await typeQuote(page, text.slice(0, 5));
+  await expectProgress(page, 5, 0);
+  await typeQuote(page, text.slice(5));
+  await expect(page.locator('.result')).toBeVisible();
+  await expect(page.locator('.result-note')).toContainText('No mistakes.');
+});
+
+test('after picking a theme from the keyboard, the first key is typed too', async ({ page }) => {
+  await open(page, '/quote/');
+  const text = await readQuote(page);
+  const toggle = page.getByRole('button', { name: /theme, toggle theme/ });
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menu', { name: 'Color themes' })).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menu', { name: 'Color themes' })).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+
+  await typeQuote(page, text);
+  await expect(page.locator('.result')).toBeVisible();
+  await expect(page.locator('.result-note')).toContainText('No mistakes.');
+});
+
+test('Backspace pressed on a header control rewinds the passage', async ({ page }) => {
+  await open(page, '/quote/');
+  const text = await readQuote(page);
+  await typeQuote(page, text.slice(0, 3));
+  await page.getByRole('button', { name: /theme, toggle theme/ }).focus();
+  await page.keyboard.press('Backspace');
+  await expectProgress(page, 2, 0);
+});

@@ -71,3 +71,31 @@ test('timed flow shows a countdown and can be turned off from settings', async (
   });
   await expect(page.locator('[data-flow-countdown]')).toHaveCount(0);
 });
+
+test('after picking a theme with the mouse, the first word is written whole', async ({ page }) => {
+  await open(page, '/zen/');
+  await page.getByRole('button', { name: /theme, toggle theme/ }).click();
+  await page.getByRole('menu', { name: 'Color themes' }).getByRole('button', { name: 'Forest' }).click();
+  await expect(page.locator('html')).toHaveClass(/theme-forest/);
+  const input = page.getByLabel('Free-flow typing input');
+  await expect(input).not.toBeFocused();
+
+  await page.keyboard.type('still', { delay: 20 });
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('still');
+  await page.keyboard.type(' water ', { delay: 20 });
+  await expect(input).toHaveValue('');
+  await page.waitForTimeout(1500);
+  const bodies = await page.evaluate(async () => {
+    const req = indexedDB.open('ZenTypeDrafts');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
+    const tx = db.transaction('drafts', 'readonly');
+    const all = await new Promise<Array<{ body: string }>>((resolve, reject) => {
+      const r = tx.objectStore('drafts').getAll();
+      r.onsuccess = () => resolve(r.result as Array<{ body: string }>);
+      r.onerror = () => reject(r.error);
+    });
+    return all.map(d => d.body);
+  });
+  expect(bodies.some(b => b.startsWith('still water'))).toBe(true);
+});
