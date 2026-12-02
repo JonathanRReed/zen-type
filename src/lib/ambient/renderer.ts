@@ -1,4 +1,5 @@
 import { FRAG, VERT } from './shader';
+import { clearActiveScene, setActiveScene, type SceneStill } from './still';
 
 export interface AmbientPalette {
   base: [number, number, number];
@@ -36,7 +37,7 @@ const GOVERNOR_WINDOW = 90;
  * keeps the uniforms current, and runs a frame-rate-capped loop that stops
  * entirely when motion is off or the tab is hidden.
  */
-export class AmbientRenderer {
+export class AmbientRenderer implements SceneStill {
   private gl: WebGL2RenderingContext | null = null;
   private program: WebGLProgram | null = null;
   private uniforms = new Map<UniformName, WebGLUniformLocation | null>();
@@ -104,6 +105,7 @@ export class AmbientRenderer {
       if (this.compile()) this.start();
     });
     if (this.compile()) {
+      setActiveScene(this);
       onReady?.();
     } else {
       this.gl = null;
@@ -414,6 +416,18 @@ export class AmbientRenderer {
       this.energy += (this.energyTarget - this.energy) * (1 - Math.pow(0.001, dt));
     }
 
+    this.paint(gl, time);
+    this.completion = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    // Submit the fence even when a static frame has no next animation tick.
+    // A null fence falls back to the previous best-effort rendering behavior.
+    if (this.completion) gl.flush();
+    if (!this.drawn) {
+      this.drawn = true;
+      this.onFirstFrame?.();
+    }
+  }
+
+  private paint(gl: WebGL2RenderingContext, time: number): void {
     gl.useProgram(this.program);
     gl.bindVertexArray(this.vao);
     gl.uniform2f(this.uniforms.get('uRes') ?? null, this.canvas.width, this.canvas.height);
@@ -426,17 +440,48 @@ export class AmbientRenderer {
     gl.uniform3fv(this.uniforms.get('uAccent2') ?? null, this.palette.accent2);
     gl.uniform3fv(this.uniforms.get('uText') ?? null, this.palette.text);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    this.completion = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    // Submit the fence even when a static frame has no next animation tick.
-    // A null fence falls back to the previous best-effort rendering behavior.
-    if (this.completion) gl.flush();
-    if (!this.drawn) {
-      this.drawn = true;
-      this.onFirstFrame?.();
+  }
+
+  /**
+   * A still of the scene for the saved card: this theme at this moment, drawn
+   * fresh at the card's own size with the cursor at rest and no typing
+   * energy, so it is never caught mid-ripple. The page's own frame is put
+   * back before this returns, all in one task, so nothing flickers.
+   */
+  drawStill(target: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, pixelWidth: number, pixelHeight: number): boolean {
+    const gl = this.gl;
+    if (!gl || !this.program || this.lost || !this.drawn || gl.isContextLost()) return false;
+    if (pixelWidth < 1 || pixelHeight < 1) return false;
+    const limit = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
+    const fit = Math.min(1, (limit[0] ?? pixelWidth) / pixelWidth, (limit[1] ?? pixelHeight) / pixelHeight);
+    const width = Math.floor(pixelWidth * fit);
+    const height = Math.floor(pixelHeight * fit);
+    const canvas = this.canvas;
+    const previous = { width: canvas.width, height: canvas.height, energy: this.energy, cursor: this.cursor };
+    const time = this.options.motion ? (performance.now() - this.startAt) / 1000 : this.frozenTime;
+    try {
+      canvas.width = width;
+      canvas.height = height;
+      gl.viewport(0, 0, width, height);
+      this.energy = 0;
+      this.cursor = [0.5, 0.5];
+      this.paint(gl, time);
+      target.drawImage(canvas, x, y, w, h);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      canvas.width = previous.width;
+      canvas.height = previous.height;
+      gl.viewport(0, 0, previous.width, previous.height);
+      this.energy = previous.energy;
+      this.cursor = previous.cursor;
+      this.paint(gl, time);
     }
   }
 
   dispose(): void {
+    clearActiveScene(this);
     this.stop();
     if (this.compilePoll !== null) cancelAnimationFrame(this.compilePoll);
     this.compilePoll = null;

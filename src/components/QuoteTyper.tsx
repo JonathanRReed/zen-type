@@ -503,6 +503,7 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
       accuracy: accuracyValue,
       ...(completion?.streak ? { streak: completion.streak } : {}),
       quote: activeQuote,
+      mistakes: describeMistakes(errorCounts),
       ...(active.author ? { author: active.author } : {}),
       ...(active.source ? { source: active.source } : {}),
       bestWpm: !!completion?.personalBest,
