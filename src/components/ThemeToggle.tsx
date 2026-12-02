@@ -31,6 +31,8 @@ const applyThemeClass = (theme: ThemeName) => {
 // applyTheme twice (directly, then through settingsChanged) before the class
 // lands, and a second transition for the same theme would skip the first.
 let pendingTheme: ThemeName | null = null;
+/** The transition that set pendingTheme; only its own end may clear it. */
+let pendingTransition: object | null = null;
 
 const applyTheme = (theme: ThemeName) => {
   const root = document.documentElement;
@@ -46,6 +48,7 @@ const applyTheme = (theme: ThemeName) => {
     root.setAttribute('data-transition-theme', themeClass(theme));
     pendingTheme = theme;
     const transition = doc.startViewTransition(() => applyThemeClass(theme));
+    pendingTransition = transition;
     // A quick second pick skips this transition, and a skipped transition
     // rejects all three of its promises. The theme still applies; only the
     // crossfade is dropped, so none of them is an error.
@@ -55,7 +58,9 @@ const applyTheme = (theme: ThemeName) => {
     transition.finished
       .catch(ignore)
       .finally(() => {
-        if (pendingTheme !== theme) return;
+        // A quick A, B, A pick ends the first A after the second has begun.
+        if (pendingTransition !== transition) return;
+        pendingTransition = null;
         pendingTheme = null;
         root.removeAttribute('data-transition-theme');
       });
