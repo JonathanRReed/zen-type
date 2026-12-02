@@ -192,3 +192,17 @@ test('Backspace pressed on a header control rewinds the passage', async ({ page 
   await page.keyboard.press('Backspace');
   await expectProgress(page, 2, 0);
 });
+
+test('changing the theme leaves nothing in the console', async ({ page }) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
+  await open(page, '/quote/');
+  for (const name of ['Ember', 'Washi', 'Void']) {
+    await page.getByRole('button', { name: /theme, toggle theme/ }).click();
+    await page.getByRole('menu', { name: 'Color themes' }).getByRole('button', { name }).click();
+    await expect(page.locator('html')).toHaveClass(new RegExp(`theme-${name.toLowerCase()}`));
+  }
+  await page.waitForTimeout(800);
+  expect(problems).toEqual([]);
+});

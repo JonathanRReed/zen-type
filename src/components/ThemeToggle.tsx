@@ -3,7 +3,7 @@ import { getSettings, updateSettings, THEME_NAMES, THEME_COLORS, type Settings, 
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { IconCheck } from './icons';
 
-type ViewTransitionStart = (cb: () => void) => { finished: Promise<void> };
+type ViewTransitionStart = (cb: () => void) => { finished: Promise<void>; ready: Promise<void>; updateCallbackDone: Promise<void> };
 
 /** Picker order, and the two colours each scene is known by. */
 export const THEMES: ReadonlyArray<{ name: ThemeName; note: string; swatch: [string, string] }> = [
@@ -27,20 +27,38 @@ const applyThemeClass = (theme: ThemeName) => {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLORS[theme]);
 };
 
+// The theme a running view transition is about to apply. A pick reaches
+// applyTheme twice (directly, then through settingsChanged) before the class
+// lands, and a second transition for the same theme would skip the first.
+let pendingTheme: ThemeName | null = null;
+
 const applyTheme = (theme: ThemeName) => {
   const root = document.documentElement;
   // Already applied (the pre-paint bootstrap in SEO.astro does this on load):
   // nothing to animate, and a view transition here would snapshot the page
   // before the scene has painted.
-  if (root.classList.contains(themeClass(theme))) return;
+  if (pendingTheme === theme) return;
+  if (pendingTheme === null && root.classList.contains(themeClass(theme))) return;
 
   const doc = document as Document & { startViewTransition?: ViewTransitionStart };
   const reduced = root.getAttribute('data-motion') === 'off';
   if (doc.startViewTransition && !reduced) {
     root.setAttribute('data-transition-theme', themeClass(theme));
-    doc.startViewTransition(() => applyThemeClass(theme)).finished
-      .catch(() => { /* superseded by a newer transition */ })
-      .finally(() => root.removeAttribute('data-transition-theme'));
+    pendingTheme = theme;
+    const transition = doc.startViewTransition(() => applyThemeClass(theme));
+    // A quick second pick skips this transition, and a skipped transition
+    // rejects all three of its promises. The theme still applies; only the
+    // crossfade is dropped, so none of them is an error.
+    const ignore = () => { /* superseded by a newer transition */ };
+    transition.ready.catch(ignore);
+    transition.updateCallbackDone.catch(ignore);
+    transition.finished
+      .catch(ignore)
+      .finally(() => {
+        if (pendingTheme !== theme) return;
+        pendingTheme = null;
+        root.removeAttribute('data-transition-theme');
+      });
   } else {
     applyThemeClass(theme);
   }
