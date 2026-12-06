@@ -66,7 +66,6 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
     const allDrafts = await getAllDrafts();
     setDrafts(allDrafts);
     
-    // If there's an active draft, load it
     const activeDraftId = getActiveDraftId();
     if (activeDraftId) {
       const activeDraft = await getDraft(activeDraftId);
@@ -189,7 +188,6 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
     const draft = await createDraft('');
     setDrafts(prev => [draft, ...prev]);
     setCurrentDraft(draft);
-    // Set this as the active draft for zen mode
     setActiveDraftId(draft.id);
     window.setTimeout(() => {
       overlayRef.current?.querySelector<HTMLInputElement>('input[aria-label="Draft title"]')?.focus();
@@ -235,7 +233,6 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
     if (drafts.length === 0) return;
     if (!confirm(`Delete all ${drafts.length} ${drafts.length === 1 ? 'draft' : 'drafts'}? This cannot be undone.`)) return;
     
-    // Delete all drafts
     await Promise.all(drafts.map(draft => deleteDraft(draft.id)));
     
     setDrafts([]);
@@ -247,7 +244,6 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
     if (draft) {
       setCurrentDraft(draft);
       lastBodyRef.current = draft.body;
-      // Set this as the active draft for zen mode
       setActiveDraftId(id);
     }
   };
@@ -301,7 +297,6 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
     };
   }, [currentDraftId]);
 
-  // Manual snapshot (Cmd+S)
   const handleManualSnapshot = useCallback(() => {
     if (!currentDraft) return;
     addSnapshot(currentDraft.id, currentDraft.body)
@@ -313,7 +308,6 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
       });
   }, [currentDraft, flagPersistError]);
 
-  // Update preferences
   const handlePrefsChange = useCallback((updates: Partial<DraftPrefs>) => {
     setPrefs(prev => {
       const next = { ...prev, ...updates };
@@ -434,7 +428,6 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
     }
   }, [searchMatches, currentSearchIndex]);
 
-  // Keyboard shortcuts
   useEffect(() => {
     if (!isOpen) return undefined;
     
@@ -524,7 +517,6 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
   return (
     <div ref={overlayRef} tabIndex={-1} className="drafts-screen" role="dialog" aria-modal="true" aria-labelledby="drafts-title">
       <div className="drafts-layout">
-        {/* The list of drafts */}
         <div className="drafts-side">
           <div className="drafts-side-head">
             <h2 id="drafts-title" className="drafts-side-title">Notes and drafts</h2>
@@ -580,7 +572,6 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
           </div>
         </div>
 
-        {/* The page */}
         <div className="drafts-main">
           {currentDraft ? (
             <>

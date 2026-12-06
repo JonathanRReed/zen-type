@@ -100,14 +100,12 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
   const perfGuardRef = useRef(false);
   const frameTimesRef = useRef<number[]>([]);
 
-  // Drafts
   const transcriptRef = useRef('');
   const activeDraftIdRef = useRef<string | null>(null);
   const draftInitPromiseRef = useRef<Promise<void> | null>(null);
   const draftDirtyRef = useRef(false);
   const draftSaveTimerRef = useRef<number | null>(null);
 
-  // Timed flow
   const [flowSecondsLeft, setFlowSecondsLeft] = useState<number | null>(null);
   const [flowCompleted, setFlowCompleted] = useState(false);
   const [flowSummary, setFlowSummary] = useState<{ words: number; minutes: number; wpm: number } | null>(null);
@@ -115,8 +113,6 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
 
   useEffect(() => { settingsRef.current = settings; }, [settings]);
   useEffect(() => { rmRef.current = rm; }, [rm]);
-
-  // -- palette ----------------------------------------------------------------
 
   const readPalette = useCallback(() => {
     if (typeof document === 'undefined') return;
@@ -146,8 +142,6 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       window.removeEventListener('fontChanged', readPalette);
     };
   }, [readPalette]);
-
-  // -- drafts -----------------------------------------------------------------
 
   const flagDraftFailure = useCallback((err: unknown) => {
     console.error('[zen] draft write failed', err);
@@ -217,8 +211,6 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     };
   }, [saveDraft]);
 
-  // -- session recording -------------------------------------------------------
-
   /** Persist whatever has been typed since the last flush. Safe to call often. */
   const flushSession = useCallback(() => {
     const s = statsRef.current;
@@ -261,8 +253,6 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     };
   }, [flushSession]);
 
-  // -- storage warnings ---------------------------------------------------------
-
   useEffect(() => {
     const handleStorageError = (e: Event) => {
       const detail = (e as CustomEvent<StorageFailureDetail>).detail;
@@ -274,8 +264,6 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     window.addEventListener(eventName, handleStorageError as EventListener);
     return () => window.removeEventListener(eventName, handleStorageError as EventListener);
   }, []);
-
-  // -- timed flow ---------------------------------------------------------------
 
   // The countdown restarts whenever the setting changes, so the reset has to
   // happen in the effect that owns the interval.
@@ -323,15 +311,11 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [flowCompleted]);
 
-  // -- settings-driven events ---------------------------------------------------
-
   useEffect(() => {
     const onFocusTyping = () => inputRef.current?.focus();
     window.addEventListener('focusTyping', onFocusTyping);
     return () => window.removeEventListener('focusTyping', onFocusTyping);
   }, []);
-
-  // -- tokens -------------------------------------------------------------------
 
   const pulseInput = useCallback(() => {
     setIsCommitting(true);
@@ -517,8 +501,6 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     return () => window.removeEventListener('keydown', handler, { capture: true });
   }, []);
 
-  // -- animation loop -----------------------------------------------------------
-
   const animate = useCallback((nowMs: number) => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
@@ -544,7 +526,6 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     // The particle and token records are plain mutable structs owned by
     // refs; updating them in place is the whole point of the loop.
     /* eslint-disable react-hooks/immutability */
-    // Bursts
     if (burstsRef.current.length) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
@@ -567,7 +548,6 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       ctx.restore();
     }
 
-    // Tokens
     const kept: Token[] = [];
     for (const token of tokensRef.current) {
       const age = (nowMs - token.birth) / 1000;
@@ -638,7 +618,6 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       ctx.restore();
     }
 
-    // Stats once a second
     if (nowMs - lastStatsEmitRef.current >= 1000) {
       const st = statsRef.current;
       const elapsed = st.startedAt ? (Date.now() - st.startedAt) / 1000 : 0;
@@ -709,8 +688,6 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     if (inputValue.length) ensureAnimating();
   }, [inputValue, ensureAnimating]);
 
-  // -- sizing -----------------------------------------------------------------
-
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -746,8 +723,6 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       if (commitPulseTimerRef.current !== null) window.clearTimeout(commitPulseTimerRef.current);
     };
   }, []);
-
-  // -- render -------------------------------------------------------------------
 
   const inputStyle = keyboardInset > 0 ? { bottom: `${keyboardInset + 56}px` } : undefined;
 

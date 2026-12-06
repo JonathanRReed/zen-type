@@ -106,7 +106,6 @@ export function getKeywordFrequencies(text: string, topN: number = 10): KeywordF
   for (let i = 0; i <= len; i++) {
     const ch = i < len ? text.charCodeAt(i) : 0;
 
-    // Match \w characters: [a-zA-Z0-9_]
     const isWordChar =
       (ch >= 97 && ch <= 122) || // a-z
       (ch >= 65 && ch <= 90) ||  // A-Z
@@ -177,7 +176,6 @@ export function extractOutline(text: string): OutlineItem[] {
     }
 
     if (!matchedHeading && trimmed.endsWith('.') && trimmed.length > 10 && trimmed.length < 100) {
-      // First sentence of paragraphs (if next line is blank)
       let isNextBlank = true;
       if (lineEnd < len) {
         const nextLineStart = lineEnd + 1;
@@ -259,7 +257,6 @@ export function getDraftPreview(text: string, maxLength: number = 140): string {
     let lineEnd = text.indexOf('\n', lineStart);
     if (lineEnd === -1) lineEnd = len;
 
-    // Fast check for non-whitespace in the current line segment
     let hasNonWhitespace = false;
     for (let i = lineStart; i < lineEnd; i++) {
       const ch = text.charCodeAt(i);

@@ -54,8 +54,6 @@ const ZEN_FEEL: Record<Settings['zenPreset'], Partial<Settings>> = {
   Energetic: { fadeSec: 3, driftAmp: 8, spawnDensity: 1.2 },
 };
 
-// -- small building blocks ----------------------------------------------------
-
 const Toggle: React.FC<{
   label: string;
   note?: string;
@@ -172,8 +170,6 @@ const CaretPreview: React.FC<{ watch: string }> = ({ watch }) => {
     </div>
   );
 };
-
-// -- tabs ---------------------------------------------------------------------
 
 type SetSetting = <K extends keyof Settings>(key: K, value: Settings[K]) => void;
 type PatchSettings = (changes: Partial<Settings>) => void;
@@ -617,8 +613,6 @@ const DataTab: React.FC = () => {
     </section>
   );
 };
-
-// -- panel --------------------------------------------------------------------
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({ settings, mode, onSettingChange, onClose }) => {
   const [tab, setTab] = useState<TabId>('look');
