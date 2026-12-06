@@ -9,10 +9,6 @@
 import type { AmbientSoundscape, Settings, SwitchSoundProfile } from './storage';
 
 
-// ---------------------------------------------------------------------------
-// Key acoustics: where a key sits on the board decides its pan and pitch
-// ---------------------------------------------------------------------------
-
 const ROW_TOP = 'qwertyuiop[]';
 const ROW_HOME = "asdfghjkl;'";
 const ROW_BOTTOM = 'zxcvbnm,./';
@@ -68,10 +64,6 @@ function keyAcoustics(rawKey: string | undefined): KeyAcoustics {
   const pitch = 0.94 + row * 0.08 + (hashKey(k) - 0.5) * 0.06 + jitter;
   return { pitch, pan: pan * 0.36, weight: 1, kind: k.length === 1 ? 'letter' : 'other' };
 }
-
-// ---------------------------------------------------------------------------
-// Noise and impulse buffers
-// ---------------------------------------------------------------------------
 
 function makeNoise(ctx: AudioContext, seconds: number, colour: 'white' | 'pink' | 'brown'): AudioBuffer {
   const length = Math.floor(ctx.sampleRate * seconds);
@@ -131,10 +123,6 @@ function makeRoomImpulse(ctx: AudioContext): AudioBuffer {
   }
   return buffer;
 }
-
-// ---------------------------------------------------------------------------
-// Voice primitives
-// ---------------------------------------------------------------------------
 
 interface BurstSpec {
   colour?: 'white' | 'pink' | 'brown';
@@ -229,10 +217,6 @@ class Voices {
     osc.stop(start + attack + spec.decay + 0.02);
   }
 }
-
-// ---------------------------------------------------------------------------
-// Switch profiles
-// ---------------------------------------------------------------------------
 
 interface SwitchProfile {
   down: VoiceSpec;
@@ -399,10 +383,6 @@ const PROFILES: Record<Exclude<SwitchSoundProfile, 'none'>, SwitchProfile> = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Ambient beds
-// ---------------------------------------------------------------------------
-
 interface Bed {
   fadeOut: (seconds: number) => void;
 }
@@ -566,7 +546,6 @@ function bedWind(b: BedContext): Bed {
   low.connect(lowLp); lowLp.connect(lowGain); lowGain.connect(b.out);
   sources.push(low, lfo(ctx, 0.041, 0.07, lowGain.gain));
 
-  // Gusts: a brighter band that swells now and then.
   const gust = loopNoise(b, 'white');
   const gustBp = ctx.createBiquadFilter();
   gustBp.type = 'bandpass';
@@ -728,10 +707,6 @@ const BEDS: Record<Exclude<AmbientSoundscape, 'none'>, (b: BedContext) => Bed> =
   fire: bedFire,
 };
 
-// ---------------------------------------------------------------------------
-// Engine
-// ---------------------------------------------------------------------------
-
 type AudioContextCtor = typeof AudioContext;
 
 class ZenAudioEngine {
@@ -768,8 +743,6 @@ class ZenAudioEngine {
   currentProfile(): SwitchSoundProfile {
     return this.profile;
   }
-
-  // -- lifecycle ------------------------------------------------------------
 
   private init(): boolean {
     if (this.ctx) return true;
@@ -881,8 +854,6 @@ class ZenAudioEngine {
       if (!this.ambient || this.ambient.name !== ambientName) this.startAmbient(ambientName);
     }
   }
-
-  // -- keys -----------------------------------------------------------------
 
   /**
    * A key went down. `repeat` presses (holding a key) are silent, the same
@@ -1016,8 +987,6 @@ class ZenAudioEngine {
     this.voices.partial({ at: 0.9, type: 'sine', frequency: 660, gain: 0.18, attack: 0.004, decay: 1.6 }, when, 1, out);
     this.voices.partial({ at: 0.9, type: 'sine', frequency: 990, gain: 0.06, attack: 0.004, decay: 1.0 }, when, 1, out);
   }
-
-  // -- ambient --------------------------------------------------------------
 
   private startAmbient(name: AmbientSoundscape): void {
     if (name === 'none' || !this.ctx || !this.voices || !this.noise || !this.ambientBus || !this.reverbSend) return;

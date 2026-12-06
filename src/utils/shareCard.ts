@@ -498,7 +498,6 @@ function renderShareCard(input: ShareCardInput): HTMLCanvasElement {
 
   ctx.textBaseline = 'alphabetic';
 
-  // Wordmark
   drawMark(ctx, MARGIN, 62, 1.15, c.ink);
   ctx.fillStyle = c.ink;
   ctx.font = `500 28px ${SERIF}`;

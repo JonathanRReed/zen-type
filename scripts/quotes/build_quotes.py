@@ -442,7 +442,6 @@ group('Proverb', 'Arabic proverb', ['life'], [
     "He who has health has hope, and he who has hope has everything.",
 ])
 
-# Build
 quotes = []
 seen = set()
 counts = {}

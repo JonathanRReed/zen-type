@@ -252,7 +252,6 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
     }
   }, [cursor, activeQuote.length, announceProgress]);
 
-  // Completion side effects, once per finished quote.
   useEffect(() => {
     if (!isComplete || !ts.startedAt || !ts.endedAt) return;
     if (completedAtRef.current === ts.endedAt) return;
@@ -320,8 +319,6 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
   }, [isComplete, ts.startedAt, ts.endedAt, ts.correct, ts.total, ts.counts, announceProgress, loadNext, nextQuote]);
 
   const { box: textRef, target: nowRef, caret: caretRef } = useGlidingCaret<HTMLParagraphElement, HTMLSpanElement, HTMLSpanElement>([cursor, activeQuote, isComplete]);
-
-  // -- input ----------------------------------------------------------------
 
   const typeCharacter = useCallback((ch: string, timeStamp: number) => {
     markTyping();
@@ -492,8 +489,6 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
     inputRef.current?.focus();
     setTouchIdle(false);
   };
-
-  // -- rendering -------------------------------------------------------------
 
   const runs = useMemo(() => typedRuns(activeQuote, cursor, errors), [activeQuote, cursor, errors]);
   const pace = ghostCursor > cursor && ghostCursor < activeQuote.length ? ghostCursor : -1;

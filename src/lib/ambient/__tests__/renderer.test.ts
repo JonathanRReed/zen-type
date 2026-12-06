@@ -14,7 +14,6 @@ describe('resolveColor', () => {
     const c2 = resolveColor('rgb(50, 100, 150)', [0, 0, 0]);
     expect(c1).toEqual([100 / 255, 150 / 255, 200 / 255]);
     expect(c2).toEqual([50 / 255, 100 / 255, 150 / 255]);
-    // Ensure only 1 span element was created for probe
     const probes = document.querySelectorAll('span[style*="visibility: hidden"]');
     expect(probes.length).toBe(1);
   });

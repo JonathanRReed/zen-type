@@ -74,7 +74,6 @@ const ThemeToggle: React.FC = () => {
     try { return getSettings().theme; } catch { return 'Void'; }
   });
   const [isOpen, setIsOpen] = useState(false);
-  // Keeps html[data-motion] in sync with the setting and the OS preference.
   useMotionPreference({ syncAttribute: true });
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   // True while this tab's own pick is being written to the settings store.

@@ -65,7 +65,6 @@ function buildGrid(history: SessionRecord[], weeks = 16): WeekGrid {
       const key = dayKey(cursor);
       const cell = perDay.get(key);
       week.push({ key, count: cell?.count ?? 0, words: cell?.words ?? 0, future: cursor > today });
-      // Label the column that contains the first of a month.
       if (cursor.getMonth() !== lastMonth && cursor <= today) {
         lastMonth = cursor.getMonth();
         if (monthLabels.length === 0 || monthLabels[monthLabels.length - 1]!.index !== w) {
