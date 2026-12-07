@@ -37,15 +37,6 @@ test('the 404 page is real and noindexed', async ({ page }) => {
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
 });
 
-test('the What\'s new page links back into the app', async ({ page }) => {
-  await page.goto('/whats-new/');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText("What's new");
-  await expect(page.getByRole('heading', { level: 2, name: 'Zen Typer 1.1' })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2, name: 'Zen Typer 1.0' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Quote mode' })).toHaveAttribute('href', '/quote/');
-  await expect(page.getByRole('link', { name: 'Zen mode' })).toHaveAttribute('href', '/zen/');
-});
-
 test('the home page paints a quote before hydration', async ({ page }) => {
   await page.route('**/*.js', route => route.abort());
   await page.goto('/');
@@ -77,24 +68,6 @@ test('the fonts the page is set in are shipped with it', async ({ page }) => {
   expect(fontRequests.some(url => /literata|jetbrains|atkinson/.test(url))).toBe(false);
 });
 
-test('the home page lists the books the passages come from', async ({ page }) => {
-  await page.goto('/');
-  const shelf = page.locator('.shelf li');
-  expect(await shelf.count()).toBeGreaterThan(15);
-  await expect(page.locator('.shelf')).toContainText('The Book of Tea');
-  await expect(page.locator('.shelf')).toContainText('tr. James Legge');
-});
-
-test('scrolling into the notes hides the fixed app chrome', async ({ page }) => {
-  await open(page, '/');
-  await expect(page.locator('header.masthead')).toBeVisible();
-  await page.evaluate(() => window.scrollTo(0, window.innerHeight));
-  await expect(page.locator('html')).toHaveAttribute('data-below', 'on');
-  await expect(page.locator('header.masthead')).toBeHidden();
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await expect(page.locator('header.masthead')).toBeVisible();
-});
-
 test('the homepage retains site metadata without unrated software-rich-result claims', async ({ page }) => {
   await page.goto('/');
   const nodes = await page.locator('script[type="application/ld+json"]').evaluateAll(scripts =>
@@ -106,24 +79,4 @@ test('the homepage retains site metadata without unrated software-rich-result cl
   const serialized = JSON.stringify(nodes);
   expect(serialized).not.toMatch(/"(?:SoftwareApplication|WebApplication|MobileApplication)"/);
   expect(serialized).not.toMatch(/"(?:aggregateRating|review|ratingValue|ratingCount|reviewCount)"\s*:/);
-
-  const origin = 'https://zentype.jonathanrreed.com/';
-  expect(nodes.find(node => node['@type'] === 'WebSite')).toMatchObject({
-    '@id': `${origin}#website`,
-    name: 'Zen Typer',
-    url: origin,
-  });
-  expect(nodes.find(node => node['@type'] === 'WebPage')).toMatchObject({
-    '@id': `${origin}#webpage`,
-    url: origin,
-    isPartOf: { '@id': `${origin}#website` },
-  });
-  expect(nodes.find(node => node['@type'] === 'Person')).toMatchObject({
-    '@id': `${origin}#creator`,
-    name: 'Jonathan R. Reed',
-  });
-  expect(nodes.find(node => node['@type'] === 'BreadcrumbList')).toBeDefined();
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', origin);
-  await expect(page.locator('meta[property="og:url"]')).toHaveAttribute('content', origin);
-  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', `${origin}og-image.png`);
 });

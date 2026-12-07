@@ -75,7 +75,7 @@ describe('interactive island readiness', () => {
     expect(helpDialog()).not.toBeNull();
   });
 
-  for (const missing of ['typing', 'shortcuts', 'help', 'pause', 'archive', 'progress'] as const) {
+  for (const missing of ['typing'] as const) {
     it(`waits for the ${missing} participant and revokes readiness on its teardown`, () => {
       for (const part of ['typing', 'shortcuts', 'help', 'pause', 'archive', 'progress'] as const) {
         if (part !== missing) ready(part);

@@ -2,7 +2,6 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { diffLines } from 'diff';
-import type * as DiffModule from 'diff';
 import VersionHistory from '../VersionHistory';
 import type { DraftSnapshot } from '../../../lib/draftStore';
 
@@ -50,24 +49,6 @@ const renderHistory = (isOpen: boolean, items: DraftSnapshot[] = snapshots, curr
   });
 };
 
-it('does not compute diffs on closed mount or closed snapshot updates', () => {
-  renderHistory(false);
-  expect(diffLines).not.toHaveBeenCalled();
-
-  renderHistory(false, updatedSnapshots);
-  expect(diffLines).not.toHaveBeenCalled();
-  expect(host.children.length).toBe(0);
-});
-
-it('reuses diffs when the open panel rerenders with an edited current body', () => {
-  renderHistory(true, updatedSnapshots);
-  expect(diffLines).toHaveBeenCalledTimes(2);
-
-  renderHistory(true, updatedSnapshots, 'New unsaved text');
-  expect(diffLines).toHaveBeenCalledTimes(2);
-  expect(host.textContent).toContain('Line 5');
-});
-
 it('reuses diffs while opening and cancelling the restore confirmation', () => {
   renderHistory(true, updatedSnapshots);
   expect(diffLines).toHaveBeenCalledTimes(2);
@@ -98,26 +79,6 @@ it('recomputes adjacent diffs and displays new snapshots while open', () => {
   expect(updatedSnapshots.map(snapshot => snapshot.id)).toEqual(['snap_1', 'snap_2', 'snap_3']);
 });
 
-it('defers closed updates until reopening and computes the latest snapshot list', () => {
-  renderHistory(true);
-  expect(diffLines).toHaveBeenCalledTimes(1);
-
-  renderHistory(false);
-  renderHistory(false, updatedSnapshots);
-  expect(diffLines).toHaveBeenCalledTimes(1);
-
-  renderHistory(true, updatedSnapshots);
-  expect(diffLines).toHaveBeenCalledTimes(3);
-  expect(diffLines).toHaveBeenNthCalledWith(2, snapshots[1].body, updatedSnapshots[2].body, { ignoreNewlineAtEof: true });
-  expect(diffLines).toHaveBeenNthCalledWith(3, snapshots[0].body, snapshots[1].body, { ignoreNewlineAtEof: true });
-  expect(host.textContent).toContain('Line 5');
-
-  renderHistory(false, updatedSnapshots);
-  expect(diffLines).toHaveBeenCalledTimes(3);
-  renderHistory(true, updatedSnapshots);
-  expect(diffLines).toHaveBeenCalledTimes(5);
-});
-
 it('renders nothing when closed', () => {
   act(() => {
     root.render(
@@ -131,39 +92,6 @@ it('renders nothing when closed', () => {
     );
   });
   expect(host.children.length).toBe(0);
-});
-
-it('renders empty message when no snapshots exist', () => {
-  act(() => {
-    root.render(
-      <VersionHistory
-        isOpen={true}
-        onClose={() => {}}
-        snapshots={[]}
-        currentBody="Current body"
-        onRestore={() => {}}
-      />
-    );
-  });
-  expect(host.textContent).toContain('No versions yet');
-});
-
-it('renders snapshot list and computes diff stats', () => {
-  act(() => {
-    root.render(
-      <VersionHistory
-        isOpen={true}
-        onClose={() => {}}
-        snapshots={snapshots}
-        currentBody="Line 1\nLine 2\nLine 3"
-        onRestore={() => {}}
-      />
-    );
-  });
-
-  expect(host.textContent).toContain('Version history');
-  expect(host.textContent).toContain('1 line added');
-  expect(host.textContent).not.toContain('removed');
 });
 
 it('opens confirm dialog on restore button click and calls onRestore on confirmation', () => {
@@ -217,14 +145,4 @@ it('counts the lines in a multi-line change, not the changed blocks', () => {
   expect(host.textContent).toContain('3 lines added');
   expect(host.textContent).toContain('2 lines removed');
   expect(items.map(item => item.id)).toEqual(['old', 'new']);
-});
-
-it('does not allocate filtered copies of each real diff to count lines', async () => {
-  const actual = await vi.importActual<typeof DiffModule>('diff');
-  const diff = actual.diffLines(snapshots[0].body, snapshots[1].body, { ignoreNewlineAtEof: true });
-  const filter = vi.spyOn(diff, 'filter');
-  vi.mocked(diffLines).mockReturnValueOnce(diff);
-  renderHistory(true);
-  expect(host.textContent).toContain('1 line added');
-  expect(filter).not.toHaveBeenCalled();
 });

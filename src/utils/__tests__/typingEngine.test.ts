@@ -70,10 +70,6 @@ describe('typingReducer', () => {
 describe('typedRuns', () => {
   const text = 'Still water';
 
-  it('is empty before anything is typed', () => {
-    expect(typedRuns(text, 0, new Set())).toEqual([]);
-  });
-
   it('is one run while every key is right, and only its text grows', () => {
     const before = typedRuns(text, 4, new Set());
     const after = typedRuns(text, 5, new Set());

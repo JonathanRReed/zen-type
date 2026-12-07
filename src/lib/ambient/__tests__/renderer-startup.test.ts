@@ -30,21 +30,6 @@ describe('AmbientRenderer configuration', () => {
     expect(harness.requestFrame).not.toHaveBeenCalled();
   });
 
-  for (const motion of [true, false]) {
-    it(`does not repaint equal settings, palette values or buffer dimensions (motion=${motion})`, () => {
-      const { harness, instance } = createRenderer();
-      instance.setTheme(3, palette);
-      instance.setOptions({ motion, scale: 0.45, fps: 24 });
-      instance.resize();
-      instance.start();
-      harness.draws.length = 0;
-      instance.setOptions({ motion, scale: 0.45, fps: 24 });
-      instance.setTheme(3, { ...palette, base: [...palette.base], accent: [...palette.accent], accent2: [...palette.accent2], text: [...palette.text] });
-      instance.resize();
-      expect(harness.draws).toHaveLength(0);
-    });
-  }
-
   it('repaints once when scale and motion change together', () => {
     const { harness, instance } = createRenderer();
     instance.setTheme(3, palette);

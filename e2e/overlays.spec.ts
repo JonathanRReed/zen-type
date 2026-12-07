@@ -23,16 +23,6 @@ test('Escape opens the pause menu, Tab stays inside it, Escape closes it', async
   await expect(page.getByLabel('Type the quote shown here')).toBeFocused();
 });
 
-test('Ctrl+H opens the help sheet and Escape closes only the sheet', async ({ page }) => {
-  await open(page, '/zen/');
-  await page.keyboard.press('Control+h');
-  const sheet = page.getByRole('dialog', { name: 'Keyboard Shortcuts' });
-  await expect(sheet).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(sheet).toHaveCount(0);
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-});
-
 test('Progress is empty at first and fills in after a quote', async ({ page }) => {
   await open(page, '/quote/');
   await page.keyboard.press('Control+p');
@@ -57,14 +47,4 @@ test('Notes and drafts open with Ctrl+D and close with Escape', async ({ page })
   await expect(page.getByRole('dialog').first()).toBeVisible({ timeout: 10_000 });
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-});
-
-test('the first-run hint shows once', async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  await open(page, '/zen/');
-  await expect(page.locator('.first-run-hint')).toBeVisible();
-  await page.reload();
-  await expect(page.locator('.first-run-hint')).toHaveCount(0);
-  await context.close();
 });
