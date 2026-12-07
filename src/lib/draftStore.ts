@@ -140,7 +140,6 @@ export async function restoreSnapshot(draftId: string, snapshotId: string): Prom
   const snapshot = draft.snapshots.find(s => s.id === snapshotId);
   if (!snapshot) return;
 
-  // Create a restore snapshot before restoring
   await addSnapshot(draftId, draft.body, false);
 
   // Update body and create restore marker

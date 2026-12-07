@@ -9,7 +9,6 @@ const segmenter: SegmenterLike | null = (() => {
   return Ctor ? new Ctor(undefined, { granularity: 'grapheme' }) : null;
 })();
 
-/** The text without its last grapheme. */
 export function dropLastGrapheme(text: string): string {
   if (!text) return text;
   if (segmenter) {

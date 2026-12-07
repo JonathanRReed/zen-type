@@ -69,10 +69,6 @@ export function __resetStoragePersistenceStateForTests(): void {
   _settingsCache = null;
 }
 
-// ---------------------------------------------------------------------------
-// Fonts
-// ---------------------------------------------------------------------------
-
 export const FONT_OPTIONS = [
   'Newsreader',
   'Literata',
@@ -132,10 +128,6 @@ export function syncTypingFont(font: FontOption): void {
   root.style.setProperty('--typing-tracking', choice.tracking);
 }
 
-// ---------------------------------------------------------------------------
-// Settings
-// ---------------------------------------------------------------------------
-
 export type StatsBarMetricKey = 'time' | 'words' | 'wpm' | 'accuracy' | 'streak';
 
 export const DEFAULT_STATS_BAR_METRICS: Readonly<Record<'zen' | 'quote', StatsBarMetricKey[]>> = {
@@ -178,25 +170,21 @@ export interface Settings {
   performanceMode?: boolean;
   // Named presets that set several of the Zen controls at once
   profile?: 'Minimal' | 'Practice' | 'Meditative';
-  // Typing feel
-  debounceMs?: number; // ignore ultra-fast duplicate keystrokes under this ms (0 = off)
-  // Zen controls
+  debounceMs?: number;
   zenPreset: 'Calm' | 'Neutral' | 'Energetic';
   fadeSec: number;          // base fade duration seconds
   driftAmp: number;         // average sway amplitude in px
   spawnDensity: number;     // 0.5 - 1.5 tokens per word
   laneStyle: 'none' | 'soft' | 'tight';
-  breath: boolean;          // breathing overlay enabled
-  markersEveryMin: number;  // session markers interval minutes
+  breath: boolean;
+  markersEveryMin: number;
   ghostWindowMin: number;   // rolling ghost buffer window minutes
   statsBarMetrics?: Partial<Record<'zen' | 'quote', StatsBarMetricKey[]>>;
-  // Audio
   soundEnabled?: boolean; // master audio toggle (default false)
   switchSound?: SwitchSoundProfile;
   ambientSound?: AmbientSoundscape;
   audioVolume?: number; // 0.0 - 1.0, default 0.6
   ambientVolume?: number; // 0.0 - 1.0, default 0.4
-  // Paced ghost and meditation flow
   targetWpm?: number; // target WPM ghost pace (0 = off)
   timedFlowMinutes?: number; // 0 = off, 3, 5, 10
   // Quote pool filters. Empty arrays mean "everything".
@@ -463,10 +451,6 @@ export function subscribeSettings(listener: (settings: Settings) => void): () =>
   };
 }
 
-// ---------------------------------------------------------------------------
-// Stats, history, streak
-// ---------------------------------------------------------------------------
-
 export function getStats(): Stats {
   const raw = getJSON<Partial<Stats>>(STORAGE_KEYS.STATS, DEFAULT_STATS);
   return { ...DEFAULT_STATS, ...raw };
@@ -634,10 +618,6 @@ export function resetAllData(): void {
     window.dispatchEvent(new CustomEvent('sessionRecorded', { detail: null }));
   }
 }
-
-// ---------------------------------------------------------------------------
-// Hints: one-time nudges that must never show twice
-// ---------------------------------------------------------------------------
 
 export function getHints(): Hints {
   const raw = getJSON<Hints>(STORAGE_KEYS.HINTS, {});
