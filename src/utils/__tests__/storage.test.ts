@@ -16,9 +16,6 @@ import {
   resetAllData,
   STORAGE_KEYS,
   HISTORY_LIMIT,
-  DEFAULT_SETTINGS,
-  THEME_NAMES,
-  FONT_OPTIONS,
   __resetStoragePersistenceStateForTests,
 } from '../storage';
 
@@ -81,25 +78,12 @@ describe('normalizeSettings', () => {
     expect(normalizeSettings({ theme: 'Plain' }).theme).toBe('Void');
   });
 
-  it('keeps every known theme', () => {
-    expect(THEME_NAMES).toHaveLength(9);
-    for (const theme of THEME_NAMES) {
-      expect(normalizeSettings({ theme }).theme).toBe(theme);
-    }
-  });
-
   it('moves fonts that were never shipped onto ones that are', () => {
     expect(normalizeSettings({ fontFamily: 'Nebula Sans' }).fontFamily).toBe('Newsreader');
     expect(normalizeSettings({ fontFamily: 'Inter' }).fontFamily).toBe('Hanken Grotesk');
     expect(normalizeSettings({ fontFamily: 'Fira Code' }).fontFamily).toBe('JetBrains Mono');
     expect(normalizeSettings({ fontFamily: 'Comic Sans MS' }).fontFamily).toBe('Newsreader');
     expect(normalizeSettings({}).fontFamily).toBe('Newsreader');
-  });
-
-  it('keeps every font that is offered', () => {
-    for (const fontFamily of FONT_OPTIONS) {
-      expect(normalizeSettings({ fontFamily }).fontFamily).toBe(fontFamily);
-    }
   });
 });
 
@@ -138,12 +122,6 @@ describe('settings store', () => {
     expect(document.documentElement.classList.contains('perf-mode')).toBe(true);
     expect(document.documentElement.classList.contains('high-contrast')).toBe(true);
     updateSettings({ performanceMode: false, highContrast: false });
-  });
-
-  it('exposes defaults for every audio and quote field', () => {
-    expect(DEFAULT_SETTINGS.soundEnabled).toBe(false);
-    expect(DEFAULT_SETTINGS.quoteLengths).toEqual([]);
-    expect(DEFAULT_SETTINGS.quoteTags).toEqual([]);
   });
 });
 

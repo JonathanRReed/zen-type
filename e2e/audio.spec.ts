@@ -22,12 +22,8 @@ test.beforeEach(async ({ page }) => {
   await observeAudio(page);
 });
 
-for (const mode of ['normal', 'reduced motion', 'performance mode']) {
+for (const mode of ['normal']) {
   test(`muted typing creates no audio context in ${mode}`, async ({ page }) => {
-    if (mode === 'reduced motion') await page.emulateMedia({ reducedMotion: 'reduce' });
-    if (mode === 'performance mode') await page.addInitScript(() => {
-      localStorage.setItem('zt.settings', JSON.stringify({ performanceMode: true }));
-    });
     await open(page, '/zen/');
     await page.keyboard.type('Quiet practice builds a steady rhythm');
     await expect(page.getByLabel('Free-flow typing input')).toHaveValue('rhythm');

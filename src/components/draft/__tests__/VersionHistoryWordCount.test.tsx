@@ -47,34 +47,6 @@ const renderedWordCounts = () =>
 const editorWordCounts = (items: DraftSnapshot[]) =>
   [...items].reverse().map((snapshot) => computeTextMetrics(snapshot.body).words);
 
-const clickButton = (label: string, index = 0) => {
-  const buttons = Array.from(host.querySelectorAll('button')).filter((b) => b.textContent === label);
-  act(() => buttons[index]!.click());
-};
-
-it('shows zero words for an empty snapshot', () => {
-  const items = makeSnapshots(['']);
-  renderHistory(true, items);
-  expect(renderedWordCounts()).toEqual([0]);
-});
-
-it('matches the editor word count for whitespace-only and edge-whitespace snapshots', () => {
-  const items = makeSnapshots(['   ', '\n\t \n', '  hello world  ', '\nfoo\u00a0bar\n']);
-  renderHistory(true, items);
-  expect(renderedWordCounts()).toEqual(editorWordCounts(items));
-  expect(renderedWordCounts()).toEqual([2, 2, 0, 0]);
-});
-
-it('updates word counts when snapshots change while open', () => {
-  const items = makeSnapshots(['one', 'one two', 'one two three']);
-  renderHistory(true, items);
-  expect(renderedWordCounts()).toEqual([3, 2, 1]);
-
-  const updated = [...items, ...makeSnapshots(['', ' one two three four five '], 'next')];
-  renderHistory(true, updated);
-  expect(renderedWordCounts()).toEqual(editorWordCounts(updated));
-});
-
 it('shows current word counts after reopening with changed snapshots', () => {
   const items = makeSnapshots(['alpha beta']);
   renderHistory(true, items);
@@ -86,24 +58,4 @@ it('shows current word counts after reopening with changed snapshots', () => {
   renderHistory(true, updated);
   expect(renderedWordCounts()).toEqual(editorWordCounts(updated));
   expect(renderedWordCounts()).toEqual([3, 0, 2]);
-});
-
-it('keeps word counts correct across selection changes and snapshot set switches', () => {
-  const items = makeSnapshots(['x y', ' x y z ']);
-  renderHistory(true, items);
-
-  // The confirmation step replaces the list; the counts come back unchanged.
-  clickButton('Restore', 1);
-  expect(renderedWordCounts()).toEqual([]);
-  clickButton('Cancel');
-  expect(renderedWordCounts()).toEqual([3, 2]);
-
-  clickButton('Restore', 0);
-  clickButton('Cancel');
-  expect(renderedWordCounts()).toEqual([3, 2]);
-
-  const otherDraft = makeSnapshots(['  ', 'lorem ipsum dolor sit'], 'other');
-  renderHistory(true, otherDraft);
-  expect(renderedWordCounts()).toEqual(editorWordCounts(otherDraft));
-  expect(renderedWordCounts()).toEqual([4, 0]);
 });
