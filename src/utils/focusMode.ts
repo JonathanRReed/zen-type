@@ -35,7 +35,8 @@ export function markTyping(): void {
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerdown', clearTyping, { passive: true });
   }
-  document.documentElement.setAttribute('data-typing', 'on');
+  const root = document.documentElement;
+  if (root.getAttribute('data-typing') !== 'on') root.setAttribute('data-typing', 'on');
   if (timer !== null) window.clearTimeout(timer);
   timer = window.setTimeout(clearTyping, IDLE_MS);
 }

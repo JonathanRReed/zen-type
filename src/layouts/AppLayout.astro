@@ -31,7 +31,8 @@ const { seo, mode, heading } = Astro.props;
 			<h1 class="sr-only">{heading}</h1>
 			<SiteHeader client:only="react" mode={mode} />
 			<div class="theme-layer" aria-hidden="true"></div>
-			<AmbientLayer client:only="react" transition:persist="ambient" />
+			<!-- Keep WebGL startup out of the typing islands' initial hydration. -->
+			<AmbientLayer client:idle transition:persist="ambient" />
 
 			<slot />
 
