@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useSettings } from '../hooks/useSettings';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { AmbientRenderer, resolveColor, type AmbientPalette } from '../lib/ambient/renderer';
@@ -45,7 +45,7 @@ const AmbientLayer: React.FC = () => {
   const theme = settings.theme;
   const motion = !reducedMotion && !settings.performanceMode;
 
-  useEffect(() => {
+  const connect = useEffectEvent(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const renderer = new AmbientRenderer(canvas);
@@ -84,8 +84,26 @@ const AmbientLayer: React.FC = () => {
       renderer.dispose();
       rendererRef.current = null;
     };
-    // Initial preferences are read once; later changes go through the effects below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const isTyping = () => root.getAttribute('data-typing') === 'on';
+    if (!isTyping()) return connect();
+
+    // Creating a WebGL context can block the main thread. Keep the CSS scene
+    // in place if idle hydration happens during a typing burst.
+    let disconnect: ReturnType<typeof connect>;
+    const observer = new MutationObserver(() => {
+      if (isTyping()) return;
+      observer.disconnect();
+      disconnect = connect();
+    });
+    observer.observe(root, { attributeFilter: ['data-typing'] });
+    return () => {
+      observer.disconnect();
+      disconnect?.();
+    };
   }, []);
 
   // Theme changes flip the <html> class inside a view transition; wait a beat
