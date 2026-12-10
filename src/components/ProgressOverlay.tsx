@@ -1,5 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { getHistory, getStats, getStreak, getPracticeDays, HISTORY_LIMIT, type SessionRecord } from '../utils/storage';
+import { getHistory, getStats, HISTORY_LIMIT } from '../utils/storage';
+import { dailyDateKey, readDaily } from '../utils/daily';
+import { readKept, type KeptPassage } from '../utils/kept';
+import { buildPracticeCalendar, getWritersMet } from '../utils/progress';
+import { getCachedQuotes, getFallbackQuotes, loadQuotes } from '../utils/quotes';
 import { useSettings } from '../hooks/useSettings';
 import { useModal } from '../hooks/useModal';
 import { markInteractiveReady } from '../utils/interactiveReady';
@@ -8,13 +12,6 @@ import { IconClose } from './icons';
 // Progress, built only from what this browser has recorded. Opens from the
 // pause menu, the completion card, or Ctrl/Cmd+P. When the stats bar is
 // hidden the view goes quiet: days and words, no speeds.
-
-const dayKey = (d: Date): string => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
 
 const formatDuration = (sec: number): string => {
   if (sec < 60) return `${Math.round(sec)}s`;
@@ -26,56 +23,132 @@ const formatDuration = (sec: number): string => {
 
 const relativeDay = (iso: string): string => {
   const d = new Date(iso);
-  const today = dayKey(new Date());
-  const key = dayKey(d);
+  const today = dailyDateKey();
+  const key = dailyDateKey(d);
   if (key === today) return 'Today';
   const y = new Date();
   y.setDate(y.getDate() - 1);
-  if (key === dayKey(y)) return 'Yesterday';
+  if (key === dailyDateKey(y)) return 'Yesterday';
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
 
-interface WeekGrid {
-  weeks: Array<Array<{ key: string; count: number; words: number; future: boolean }>>;
-  monthLabels: Array<{ index: number; label: string }>;
+type PracticeCalendar = ReturnType<typeof buildPracticeCalendar>;
+type PracticeDay = PracticeCalendar['weeks'][number][number];
+type WritersMet = ReturnType<typeof getWritersMet>;
+
+function dayDescription(day: PracticeDay): string {
+  return [
+    day.key,
+    day.count ? `${day.count} ${day.count === 1 ? 'session' : 'sessions'}, ${day.words} ${day.words === 1 ? 'word' : 'words'}` : '',
+    day.passage ? 'Daily Passage completed' : '',
+    day.prompt ? 'Prompt of the day completed' : '',
+  ].filter(Boolean).join(', ');
 }
 
-function buildGrid(history: SessionRecord[], weeks = 16): WeekGrid {
-  const perDay = new Map<string, { count: number; words: number }>();
-  for (const r of history) {
-    const key = dayKey(new Date(r.date));
-    const cur = perDay.get(key) ?? { count: 0, words: 0 };
-    cur.count += 1;
-    cur.words += r.words;
-    perDay.set(key, cur);
-  }
-  const today = new Date();
-  const end = new Date(today);
-  // Pad to the end of the current week (Saturday) so columns line up.
-  end.setDate(end.getDate() + (6 - end.getDay()));
-  const start = new Date(end);
-  start.setDate(start.getDate() - weeks * 7 + 1);
-  const grid: WeekGrid['weeks'] = [];
-  const monthLabels: WeekGrid['monthLabels'] = [];
-  let lastMonth = -1;
-  const cursor = new Date(start);
-  for (let w = 0; w < weeks; w++) {
-    const week: WeekGrid['weeks'][number] = [];
-    for (let d = 0; d < 7; d++) {
-      const key = dayKey(cursor);
-      const cell = perDay.get(key);
-      week.push({ key, count: cell?.count ?? 0, words: cell?.words ?? 0, future: cursor > today });
-      if (cursor.getMonth() !== lastMonth && cursor <= today) {
-        lastMonth = cursor.getMonth();
-        if (monthLabels.length === 0 || monthLabels[monthLabels.length - 1]!.index !== w) {
-          monthLabels.push({ index: w, label: cursor.toLocaleDateString(undefined, { month: 'short' }) });
-        }
-      }
-      cursor.setDate(cursor.getDate() + 1);
-    }
-    grid.push(week);
-  }
-  return { weeks: grid, monthLabels };
+function Calendar({ calendar }: { calendar: PracticeCalendar }) {
+  const days = calendar.weeks.flat();
+  const maxWords = Math.max(1, ...days.map(day => day.words));
+  const activeDays = days.filter(day => day.count > 0 || day.passage || day.prompt);
+
+  return (
+    <section className="settings-group" aria-labelledby="progress-calendar-title">
+      <h3 id="progress-calendar-title">Last sixteen weeks</h3>
+      <div className="progress-grid" role="img" aria-label="Practice calendar" aria-describedby="progress-calendar-dates">
+        <div className="progress-months">
+          {calendar.monthLabels.map(month => (
+            <span key={month.index} style={{ gridColumnStart: month.index + 1 }}>{month.label}</span>
+          ))}
+        </div>
+        <div className="progress-weeks">
+          {calendar.weeks.map((week, index) => (
+            <div key={index} className="progress-week">
+              {week.map(day => {
+                const level = day.count === 0 ? 0 : Math.min(4, 1 + Math.floor((day.words / maxWords) * 3.99));
+                return (
+                  <span key={day.key} className={`progress-cell level-${level}${day.future ? ' is-future' : ''}`} title={dayDescription(day)}>
+                    {day.passage && <span className="progress-mark is-passage" />}
+                    {day.prompt && <span className="progress-mark is-prompt" />}
+                  </span>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+      <p id="progress-calendar-dates" hidden>
+        {activeDays.length ? activeDays.map(dayDescription).join('. ') : 'No practice in the last sixteen weeks.'}
+      </p>
+      <p className="progress-legend">
+        <span><span className="progress-mark is-passage" aria-hidden="true" /> Daily Passage completed</span>
+        <span><span className="progress-mark is-prompt" aria-hidden="true" /> Prompt of the day completed</span>
+      </p>
+    </section>
+  );
+}
+
+function ShelfDate({ date }: { date: Date }) {
+  return (
+    <time dateTime={date.toISOString()}>
+      {date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
+    </time>
+  );
+}
+
+function WriterList({ writers }: { writers: WritersMet }) {
+  return (
+    <ul className="progress-shelf">
+      {writers.map(({ author, count, firstMet }) => (
+        <li key={author}>
+          <span>{author}</span>
+          <span className="progress-shelf-meta">
+            {count} {count === 1 ? 'passage' : 'passages'}, first met <ShelfDate date={new Date(firstMet)} />
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const WRITERS_SHOWN = 12;
+let progressWritersExpanded = false;
+
+function WritersShelf({ writers }: { writers: WritersMet }) {
+  if (writers.length === 0) return null;
+  return (
+    <section className="settings-group" aria-labelledby="progress-writers-title">
+      <h3 id="progress-writers-title">Writers you have met</h3>
+      <WriterList writers={writers.slice(0, WRITERS_SHOWN)} />
+      {writers.length > WRITERS_SHOWN && (
+        <details open={progressWritersExpanded} onToggle={event => { progressWritersExpanded = event.currentTarget.open; }}>
+          <summary className="progress-more" tabIndex={0}>and {writers.length - WRITERS_SHOWN} more</summary>
+          <WriterList writers={writers.slice(WRITERS_SHOWN)} />
+        </details>
+      )}
+    </section>
+  );
+}
+
+function KeptShelf({ kept }: { kept: KeptPassage[] }) {
+  return (
+    <section className="settings-group" aria-labelledby="progress-kept-title">
+      <h3 id="progress-kept-title">Kept</h3>
+      {kept.length ? (
+        <ul className="progress-shelf progress-kept">
+          {kept.map(({ text, author, keptAt }, index) => (
+            <li key={index}>
+              <span>{text.trim().split(/\r\n|\r|\n/, 1)[0]}</span>
+              {(author || keptAt !== undefined) && (
+                <span className="progress-shelf-meta">
+                  {author}{author && keptAt !== undefined && ', '}
+                  {keptAt !== undefined && <ShelfDate date={new Date(keptAt)} />}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : <p className="progress-kept-empty">You can keep a passage from the result screen.</p>}
+    </section>
+  );
 }
 
 function Sparkline({ values, best }: { values: number[]; best?: number }) {
@@ -117,6 +190,7 @@ const ProgressBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const cardRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const [tick, setTick] = useState(0);
+  const [catalog, setCatalog] = useState(getCachedQuotes);
 
   useEffect(() => {
     const refresh = () => setTick(t => t + 1);
@@ -128,33 +202,35 @@ const ProgressBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     void tick;
     const history = getHistory();
     const stats = getStats();
-    const streak = getStreak();
-    const days = getPracticeDays();
-    const quotes = history.filter(r => r.mode === 'quote' && r.wpm !== undefined);
+    const quoteSessions = history.filter(r => r.mode === 'quote' && r.wpm !== undefined);
     const zen = history.filter(r => r.mode === 'zen');
-    const recentQuotes = quotes.slice(-30);
-    const recentAccuracy = quotes.slice(-30).map(r => r.accuracy ?? 100);
+    const recentQuotes = quoteSessions.slice(-30);
+    const recentAccuracy = recentQuotes.map(r => r.accuracy ?? 100);
     const avgAccuracy = recentAccuracy.length ? Math.round(recentAccuracy.reduce((a, b) => a + b, 0) / recentAccuracy.length) : null;
     const avgWpm = recentQuotes.length ? Math.round(recentQuotes.reduce((a, b) => a + (b.wpm ?? 0), 0) / recentQuotes.length) : null;
-    const earlier = quotes.slice(-60, -30);
-    const earlierWpm = earlier.length ? Math.round(earlier.reduce((a, b) => a + (b.wpm ?? 0), 0) / earlier.length) : null;
     const totalTime = history.reduce((a, r) => a + r.timeSec, 0);
+    const quotes = [...getFallbackQuotes(), ...(catalog ?? [])];
     return {
       history,
       stats,
-      streak,
-      days,
-      quotes,
       zen,
       recentQuotes,
       avgAccuracy,
       avgWpm,
-      earlierWpm,
       totalTime,
-      grid: buildGrid(history),
+      calendar: buildPracticeCalendar(history, readDaily()),
+      kept: readKept(quotes),
+      writers: getWritersMet(history, quotes),
       recent: history.slice(-8).reverse(),
     };
-  }, [tick]);
+  }, [tick, catalog]);
+
+  useEffect(() => {
+    if (catalog) return;
+    let active = true;
+    void loadQuotes().then(quotes => { if (active) setCatalog(quotes); });
+    return () => { active = false; };
+  }, [catalog]);
 
   const close = useCallback(() => {
     if (cardRef.current) progressScroll = cardRef.current.scrollTop;
@@ -168,8 +244,7 @@ const ProgressBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     if (card) card.scrollTop = progressScroll;
   }, []);
 
-  const maxWords = Math.max(1, ...data.grid.weeks.flat().map(c => c.words));
-  const empty = data.history.length === 0;
+  const { daysPracticed, consecutiveDays } = data.calendar;
 
   return (
     <div
@@ -200,21 +275,15 @@ const ProgressBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
           </button>
         </div>
 
-        {empty ? (
-          <p className="sheet-lede">
-            Nothing here yet. Finish a quote or write in Zen mode to see your progress.
-          </p>
-        ) : (
-          <>
-            <dl className="result-figures result-figures-sm">
-              <div>
-                <dt>Days practiced</dt>
-                <dd>{data.days.length}</dd>
-              </div>
-              <div>
-                <dt>In a row</dt>
-                <dd className="is-streak">{data.streak}</dd>
-              </div>
+        <div className="progress-overview">
+          <div>
+            <p className="progress-practice">
+              <strong>{daysPracticed.toLocaleString()}</strong> {daysPracticed === 1 ? 'day practiced' : 'days practiced'}
+            </p>
+            {consecutiveDays >= 2 && <p className="progress-consecutive">{consecutiveDays} days in a row</p>}
+          </div>
+          {data.history.length > 0 && (
+            <dl className="progress-totals">
               <div>
                 <dt>Lifetime words</dt>
                 <dd>{data.stats.totalWords.toLocaleString()}</dd>
@@ -224,37 +293,15 @@ const ProgressBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 <dd>{formatDuration(data.totalTime)}</dd>
               </div>
             </dl>
+          )}
+        </div>
 
-            <section className="settings-group" aria-label="Practice calendar">
-              <div className="progress-head">
-                <h3>Last sixteen weeks</h3>
-                <span>{data.history.length} {data.history.length === 1 ? 'session' : 'sessions'}</span>
-              </div>
-              <div className="progress-grid" role="img" aria-label={`Practice calendar: ${data.days.length} days with at least one session`}>
-                <div className="progress-months">
-                  {data.grid.monthLabels.map(m => (
-                    <span key={`${m.label}-${m.index}`} style={{ gridColumnStart: m.index + 1 }}>{m.label}</span>
-                  ))}
-                </div>
-                <div className="progress-weeks">
-                  {data.grid.weeks.map((week, wi) => (
-                    <div key={wi} className="progress-week">
-                      {week.map(cell => {
-                        const level = cell.count === 0 ? 0 : Math.min(4, 1 + Math.floor((cell.words / maxWords) * 3.99));
-                        return (
-                          <span
-                            key={cell.key}
-                            className={`progress-cell level-${level}${cell.future ? ' is-future' : ''}`}
-                            title={cell.count ? `${cell.key}: ${cell.count} session${cell.count === 1 ? '' : 's'}, ${cell.words} words` : cell.key}
-                          />
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </section>
+        {daysPracticed > 0 && <Calendar calendar={data.calendar} />}
+        <WritersShelf writers={data.writers} />
+        <KeptShelf kept={data.kept} />
 
+        {data.history.length > 0 && (
+          <>
             {!quiet && data.recentQuotes.length >= 2 && (
               <section className="settings-group" aria-label="Speed">
                 <div className="progress-head">
@@ -266,15 +313,6 @@ const ProgressBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                   </span>
                 </div>
                 <Sparkline values={data.recentQuotes.map(r => r.wpm ?? 0)} best={data.stats.bestWpm} />
-                {data.earlierWpm !== null && data.avgWpm !== null && (
-                  <p className="setting-note">
-                    {data.avgWpm > data.earlierWpm
-                      ? `Up ${data.avgWpm - data.earlierWpm} from the thirty before.`
-                      : data.avgWpm < data.earlierWpm
-                        ? `Down ${data.earlierWpm - data.avgWpm} from the thirty before.`
-                        : 'Level with the thirty before.'}
-                  </p>
-                )}
               </section>
             )}
 
@@ -305,11 +343,11 @@ const ProgressBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               </ul>
             </section>
 
+            <p className="sheet-meta progress-limit">
+              This browser keeps the latest {HISTORY_LIMIT} sessions. You can make a backup in Settings.
+            </p>
           </>
         )}
-        <p className="sheet-meta progress-limit">
-          This browser keeps the latest {HISTORY_LIMIT} sessions. You can make a backup in Settings.
-        </p>
       </div>
     </div>
   );

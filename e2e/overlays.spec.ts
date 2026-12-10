@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { finishOneQuote, markSeen, open, readQuote } from './helpers';
 
 test.beforeEach(async ({ page }) => {
@@ -39,7 +40,8 @@ test('Progress is empty at first and fills in after a quote', async ({ page }) =
   await page.keyboard.press('Control+p');
   const dialog = page.getByRole('dialog', { name: 'Progress' });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('Nothing here yet');
+  await expect(dialog.getByText('0 days practiced')).toBeVisible();
+  await expect(dialog.getByRole('region', { name: 'Kept' })).toContainText('You can keep a passage from the result screen.');
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 
@@ -47,7 +49,8 @@ test('Progress is empty at first and fills in after a quote', async ({ page }) =
   await page.getByRole('button', { name: 'Progress' }).click();
   const filled = page.getByRole('dialog', { name: 'Progress' });
   await expect(filled).toBeVisible();
-  await expect(filled).toContainText('Days practiced');
+  await expect(filled.getByText('1 day practiced')).toBeVisible();
+  await expect(filled.getByText('days in a row')).toHaveCount(0);
   await expect(filled).toContainText('Recent');
   await expect(filled).toContainText('latest 500 sessions');
   await expect(filled.locator('.progress-cell.level-4')).toHaveCount(1);
@@ -61,6 +64,71 @@ test('Progress is empty at first and fills in after a quote', async ({ page }) =
   await page.keyboard.press('Control+p');
   await expect.poll(() => sheet.evaluate(node => node.scrollTop)).toBe(before);
 });
+
+for (const theme of ['Washi', 'Clay']) {
+  test(`Progress shows daily marks, writers and kept passages on a ${theme} phone`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.setFixedTime(new Date(2026, 11, 15, 12));
+    await page.addInitScript(themeName => {
+      localStorage.setItem('zt.settings', JSON.stringify({ theme: themeName, reducedMotion: true }));
+      const quoteIds = [
+        'lao-tzu-08', 'marcus-aurelius-19', 'zhuangzi-01', 'henry-david-thoreau-35', 'the-buddha-20',
+        'epictetus-50', 'michel-de-montaigne-18', 'ralph-waldo-emerson-36', 'kabir-16', 'blaise-pascal-16',
+        'kakuzo-okakura-21', 'inazo-nitobe-09', 'boethius-11',
+      ];
+      const date = new Date(2026, 11, 14, 12);
+      localStorage.setItem('zt.history', JSON.stringify(quoteIds.map((quoteId, index) => ({
+        id: `session-${index}`, mode: 'quote', date: new Date(date.getTime() + index * 60_000).toISOString(),
+        timeSec: 20, words: 20, chars: 100, wpm: 60, accuracy: 100, quoteId,
+      }))));
+      localStorage.setItem('zt.stats', JSON.stringify({ totalWords: 260, bestWpm: 60 }));
+      localStorage.setItem('zt.daily', JSON.stringify({
+        '2026-12-14': { passage: { id: 'lao-tzu-08', wpm: 60, accuracy: 100, seconds: 20, guess: 'right', rhythm: [], practice: 0 } },
+        '2026-12-15': { prompt: { index: 0, words: 100, doneAt: Date.now() } },
+      }));
+      localStorage.setItem('zt.kept', JSON.stringify(themeName === 'Clay' ? ['lao-tzu-08'] : [
+        { text: 'A passage I kept.\nA second line.', author: 'Lao Tzu', keptAt: date.toISOString() },
+      ]));
+    }, theme);
+
+    await open(page, '/zen/');
+    await expect(page.locator('html')).toHaveClass(new RegExp(`theme-${theme.toLowerCase()}`));
+    await page.keyboard.press('Control+p');
+    const dialog = page.getByRole('dialog', { name: 'Progress' });
+    await expect(dialog.getByText('2 days practiced')).toBeVisible();
+    await expect(dialog.getByText('2 days in a row')).toBeVisible();
+    const calendar = dialog.getByRole('img', { name: 'Practice calendar' });
+    await expect(calendar).toHaveAccessibleDescription(/2026-12-14.+Daily Passage completed\. 2026-12-15, Prompt of the day completed/);
+    await expect(calendar.locator('.progress-mark.is-passage')).toBeVisible();
+    await expect(calendar.locator('.progress-mark.is-prompt')).toBeVisible();
+
+    const writers = dialog.getByRole('region', { name: 'Writers you have met' });
+    await expect(writers.getByRole('listitem')).toHaveCount(12);
+    await expect(writers.getByRole('listitem').first()).toContainText('Lao Tzu');
+    await expect(writers.getByRole('listitem').first()).toContainText('1 passage, first met');
+    await expect(writers.getByText('Boethius')).toBeHidden();
+    await writers.getByText('and 1 more').press('Enter');
+    await expect(writers.getByText('Boethius')).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('button', { name: 'Close progress' })).toBeFocused();
+
+    const kept = dialog.getByRole('region', { name: 'Kept' });
+    await expect(kept.getByRole('listitem')).toContainText(theme === 'Clay' ? 'Let it be still' : 'A passage I kept.');
+    await expect(kept.getByRole('listitem')).toContainText('Lao Tzu');
+    if (theme === 'Clay') {
+      await expect(kept.locator('time')).toHaveCount(0);
+    } else {
+      await expect(kept.locator('time')).toBeVisible();
+      await expect(kept.getByText('A second line.')).toHaveCount(0);
+    }
+    for (const element of [dialog.locator('.progress-sheet'), calendar]) {
+      expect(await element.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
+    }
+
+    const { violations } = await new AxeBuilder({ page }).include('[aria-labelledby="progress-title"]').analyze();
+    expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.map(node => node.target) }))).toEqual([]);
+  });
+}
 
 test('Notes and drafts open with Ctrl+D and close with Escape', async ({ page }) => {
   await open(page, '/zen/');

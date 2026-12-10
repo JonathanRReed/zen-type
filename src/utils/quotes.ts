@@ -83,6 +83,10 @@ export function normalizeCustomText(raw: string): string {
 
 let quotesCache: Quote[] | null = null;
 
+export function getCachedQuotes(): Quote[] | null {
+  return quotesCache;
+}
+
 const loadClientQuotes = async (): Promise<Quote[]> => {
   const response = await fetch('/quotes.json');
   if (!response.ok) {
