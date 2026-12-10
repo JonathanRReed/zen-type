@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useModal } from '../hooks/useModal';
 import { CUSTOM_TEXT_MAX, normalizeCustomText } from '../utils/quotes';
 
@@ -41,7 +42,9 @@ const CustomTextDialog: React.FC<CustomTextDialogProps> = ({ onSubmit, onClose }
     onSubmit(text);
   };
 
-  return (
+  // The quote stage is its own stacking layer, so a sheet rendered inside it
+  // sat under the header and the stats line. It goes on the body instead.
+  return createPortal(
     <div
       ref={backdropRef}
       className="overlay-backdrop"
@@ -99,7 +102,8 @@ const CustomTextDialog: React.FC<CustomTextDialogProps> = ({ onSubmit, onClose }
           </div>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 };
 

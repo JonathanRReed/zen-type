@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import AnimatedNumber from './AnimatedNumber';
+import { motionAllowed } from '../utils/motion';
 import { mistakesSentence } from '../utils/typingEngine';
 import { SHARE_CARD_TIMEOUT_MS } from '../utils/shareCard';
 import type { Rhythm } from '../utils/rhythm';
@@ -70,21 +71,21 @@ function observation({ completion, wpm }: QuoteResultProps): string {
     ? `your ${passageNumber === 1 ? 'first' : `${passageNumber}th`} passage`
     : '';
   const delta = averageWpm === null || wpm <= 0 ? null : Math.round(wpm - averageWpm);
-  const comparison = delta === null ? '' : delta === 0
-    ? 'you matched your recent average'
-    : `you were ${Math.abs(delta)} wpm ${delta > 0 ? 'above' : 'below'} your recent average`;
-  const slowest = rhythm.slowest ? `your slowest word was “${rhythm.slowest.word}”` : '';
-  const details = [slowest, comparison].filter(Boolean).join(', and ');
-
+  const sentences: string[] = [];
   if (firstClean) {
-    const first = milestone && passageNumber !== 1
-      ? `This was ${milestone} and your first clean run`
-      : 'This was your first clean passage';
-    return details ? `${first}, and ${details}.` : `${first}.`;
+    sentences.push(milestone && passageNumber !== 1
+      ? `This was ${milestone} and your first clean run.`
+      : 'This was your first clean passage.');
+  } else if (milestone) {
+    sentences.push(`That was ${milestone}.`);
   }
-  if (!details) return milestone ? `You finished ${milestone}.` : '';
-  if (milestone) return `On ${milestone}, ${details}.`;
-  return details[0]!.toUpperCase() + details.slice(1) + '.';
+  if (rhythm.slowest) sentences.push(`Your slowest word was “${rhythm.slowest.word}”.`);
+  if (delta !== null) {
+    sentences.push(delta === 0
+      ? 'You matched your recent average.'
+      : `You were ${Math.abs(delta)} wpm ${delta > 0 ? 'above' : 'below'} your recent average.`);
+  }
+  return sentences.join(' ');
 }
 
 function RhythmStrip({ rhythm, onDrill }: { rhythm: Rhythm; onDrill: QuoteResultProps['onDrill'] }) {
@@ -199,7 +200,7 @@ function KeepPassage({ id }: { id: string }) {
 
   return (
     <>
-      <button type="button" className="btn result-quiet result-keep" aria-pressed={kept} onClick={toggle}>
+      <button type="button" className="btn result-keep" aria-pressed={kept} onClick={toggle}>
         {feedback || (kept ? 'Kept' : 'Keep')}
         {kept && (
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
@@ -221,6 +222,19 @@ const QuoteResult: React.FC<QuoteResultProps> = (props) => {
   const saveTimer = useRef<number | undefined>(undefined);
   const saveRequest = useRef<AbortController | null>(null);
   const countingDown = autoAdvance && !cancelled;
+  const sectionRef = useRef<HTMLElement>(null);
+
+  // On a short screen the figures land below the fold. The page brings them up,
+  // as far as it can without losing the top of the result.
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section) return;
+    const box = section.getBoundingClientRect();
+    // The footer stays on larger screens and would cover the last row.
+    const footer = window.innerWidth <= 760 || window.innerHeight <= 620 ? 12 : 56;
+    const by = Math.min(box.bottom - window.innerHeight + footer, box.top - 72);
+    if (by > 0) section.closest('.quote-stage')?.scrollBy?.({ top: by, behavior: motionAllowed() ? 'smooth' : 'auto' });
+  }, []);
 
   const cancelAdvance = useCallback(() => {
     window.clearTimeout(advanceTimer.current);
@@ -320,7 +334,9 @@ const QuoteResult: React.FC<QuoteResultProps> = (props) => {
       </p>
       {props.showAudioHint && (
         <p className="result-hint">
-          Sound is available. Press Ctrl+M or the speaker button.{' '}
+          {window.matchMedia?.('(pointer: coarse)').matches
+            ? 'Sound is available from the speaker button at the top.'
+            : 'Sound is available. Press Ctrl+M or the speaker button.'}{' '}
           <button type="button" className="link-button" onClick={props.onDismissAudioHint}>Got it</button>
         </p>
       )}
@@ -328,7 +344,7 @@ const QuoteResult: React.FC<QuoteResultProps> = (props) => {
   );
 
   return (
-    <section className={`result${props.showStats ? '' : ' result-quiet-finish'}`} aria-label="Result" hidden={props.hidden}
+    <section ref={sectionRef} className={`result${props.showStats ? '' : ' result-quiet-finish'}`} aria-label="Result" hidden={props.hidden}
       onPointerEnter={onHover} onPointerMove={onHover} onFocusCapture={cancelAdvance} onClickCapture={cancelAdvance}>
       {props.showStats && details}
       <div className="result-actions">
@@ -344,23 +360,25 @@ const QuoteResult: React.FC<QuoteResultProps> = (props) => {
           <button type="button" className="btn" onClick={props.onAgain}>Type again</button>
           <button type="button" className="btn result-quiet" onClick={props.onRace}>Race last run</button>
         </div>
-        {props.quoteId && <KeepPassage key={props.quoteId} id={props.quoteId} />}
-        <button type="button" className="btn result-save" aria-disabled={saveState === 'saving'} onClick={() => void save()}>
-          {SAVE_LABELS[saveState]}
-          {saveState === 'saved' && (
-            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-              <path d="m3 8 3 3 7-7" />
-            </svg>
+        <div className="result-action-row result-more">
+          {props.quoteId && <KeepPassage key={props.quoteId} id={props.quoteId} />}
+          <button type="button" className="btn result-save" aria-disabled={saveState === 'saving'} onClick={() => void save()}>
+            {SAVE_LABELS[saveState]}
+            {saveState === 'saved' && (
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <path d="m3 8 3 3 7-7" />
+              </svg>
+            )}
+          </button>
+          <span role="status" className="sr-only">{saveState === 'ready' ? '' : SAVE_LABELS[saveState]}</span>
+          <button type="button" className="btn" onClick={props.onProgress}>Progress</button>
+          {showDaily && (
+            <a className="result-daily-link" href="/daily/">Today's passage</a>
           )}
-        </button>
-        <span role="status" className="sr-only">{saveState === 'ready' ? '' : SAVE_LABELS[saveState]}</span>
-        <button type="button" className="btn" onClick={props.onProgress}>Progress</button>
-        {showDaily && (
-          <a className="result-daily-link" href="/daily/">Today's passage</a>
-        )}
-        <button type="button" className="btn btn-toggle" aria-pressed={autoAdvance} onClick={props.onToggleAutoAdvance}>
-          Auto-advance
-        </button>
+          <button type="button" className="btn btn-toggle" aria-pressed={autoAdvance} onClick={props.onToggleAutoAdvance}>
+            Auto-advance
+          </button>
+        </div>
       </div>
       {!props.showStats && (
         <details className="result-details">

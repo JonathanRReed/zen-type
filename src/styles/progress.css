@@ -1,4 +1,21 @@
 @layer components {
+  /* A phone on its side: flatter days, so the sheet holds more than a calendar. */
+  @media (max-height: 520px) {
+    .progress-sheet .progress-cell {
+      aspect-ratio: 5 / 2;
+    }
+
+    /* The empty calendar shrinks so the way to start stays on the screen. */
+    .progress-sheet > .sheet-lede::before {
+      width: 12rem;
+      margin-bottom: 0.9rem;
+    }
+  }
+
+  .progress-start {
+    margin-top: 1.25rem;
+  }
+
   .progress-overview {
     display: flex;
     flex-wrap: wrap;

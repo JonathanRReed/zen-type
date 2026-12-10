@@ -55,6 +55,9 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
+    /* Only the controls take the pointer. The padding under them was swallowing
+       taps meant for the top of the page, such as Done for now in Zen. */
+    pointer-events: none;
     padding: max(1rem, env(safe-area-inset-top)) max(clamp(0.75rem, 2.4vw, 2rem), env(safe-area-inset-right)) 0.75rem max(clamp(0.75rem, 2.4vw, 2rem), env(safe-area-inset-left));
   }
 
@@ -63,6 +66,7 @@
     display: flex;
     align-items: center;
     min-width: 0;
+    pointer-events: auto;
   }
 
   .masthead-start {
@@ -1287,6 +1291,32 @@
     }
   }
 
+  /* Three modes and four buttons do not fit beside the mark here. The Quote
+     tab already goes home, so the mark steps out first. */
+  @media (max-width: 374px) {
+    .masthead .wordmark {
+      display: none;
+    }
+  }
+
+  /* Narrower still, the theme button goes too; Settings, Look has the themes. */
+  @media (max-width: 339px) {
+    .masthead .theme-picker {
+      display: none;
+    }
+  }
+
+  /* No keys to press on a touch screen, so the footer drops its key hints. */
+  @media (hover: none) and (pointer: coarse) {
+    .hints {
+      display: none;
+    }
+
+    .foot {
+      justify-content: center;
+    }
+  }
+
   /* Short, wide viewports (a laptop with the browser half-height): pull the
      passage up so the result still fits. */
   @media (max-height: 620px) {
@@ -1298,6 +1328,92 @@
     .result {
       margin-top: 1.25rem;
       padding-top: 1.25rem;
+    }
+  }
+
+  /* A finished quote can be scrolled up under the header, so the words fade out
+     before they reach it. Only once finished: never while keys are landing. */
+  .quote-stage.is-complete {
+    -webkit-mask-image: linear-gradient(transparent 2.75rem, #000 4.25rem);
+    mask-image: linear-gradient(transparent 2.75rem, #000 4.25rem);
+  }
+
+  /* A phone on its side has under 400px of height. The passage is set a size
+     down and the lines around it close up. */
+  @media (max-height: 480px) and (min-width: 600px) {
+    .quote-stage {
+      padding-top: 4.25rem;
+      padding-bottom: 4rem;
+    }
+
+    .passage-text {
+      font-size: 1.5rem;
+    }
+
+    .passage[data-size='long'] .passage-text {
+      font-size: 1.25rem;
+      line-height: 1.45;
+    }
+
+    .passage[data-size='longer'] .passage-text {
+      font-size: 1.0625rem;
+      line-height: 1.5;
+    }
+
+    .passage-credit {
+      margin-top: 0.75rem;
+    }
+
+    .passage-meter,
+    .quote-tap-hint {
+      margin-top: 0.9rem;
+    }
+
+    .quote-stage.is-complete .passage-meter {
+      margin-top: 0;
+    }
+
+    /* Over the passage it hid the words it was introducing. */
+    .first-run-hint {
+      top: auto;
+      bottom: calc(3.5rem + env(safe-area-inset-bottom));
+    }
+
+    .theme-menu {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      width: 26rem;
+    }
+  }
+
+  /* On a touch screen that short, the tally and the links share one line
+     instead of stacking two deep over the page. */
+  @media (max-height: 480px) and (min-width: 700px) and (hover: none) and (pointer: coarse) {
+    .foot {
+      justify-content: flex-end;
+    }
+
+    .stats-bar {
+      right: auto;
+      bottom: calc(0.35rem + max(0.9rem, env(safe-area-inset-bottom)));
+    }
+
+    .tally {
+      flex-wrap: nowrap;
+      justify-content: flex-start;
+      gap: 0 1rem;
+      padding-left: max(clamp(1rem, 2.6vw, 2.25rem), env(safe-area-inset-left));
+    }
+
+    .tally dd {
+      font-size: 1.125rem;
+    }
+
+    .first-run-hint {
+      bottom: calc(3.25rem + env(safe-area-inset-bottom));
+    }
+
+    .zen-stage {
+      --zen-line-bottom: calc(5rem + env(safe-area-inset-bottom));
     }
   }
 }

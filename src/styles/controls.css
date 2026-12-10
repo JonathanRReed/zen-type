@@ -295,6 +295,95 @@
     color: var(--ink-faint);
   }
 
+  /* Same place as the figures, with a still caret waiting where they will go. */
+  .menu-sofar-empty {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.85rem;
+    margin-bottom: 0;
+    font-family: var(--voice-font);
+    font-size: 1.0625rem;
+    line-height: 1.45;
+    color: var(--ink-soft);
+    text-wrap: pretty;
+  }
+
+  .menu-sofar-empty::before {
+    content: '';
+    width: 2px;
+    margin-block: 0.2rem;
+    border-radius: 1px;
+    background: var(--theme-accent);
+  }
+
+  /* A phone on its side: the menu goes two abreast so all of it is in reach. */
+  @media (max-height: 520px) and (min-width: 600px) {
+    .overlay-card:has(> .menu-rows) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 1.5rem;
+      align-content: start;
+      max-width: 40rem;
+      max-height: calc(100dvh - 1rem);
+      padding-block: 0.75rem;
+    }
+
+    .overlay-card:has(> .menu-rows) > .sheet-head {
+      position: static;
+      margin: 0;
+      padding: 0;
+    }
+
+    .overlay-card:has(> .menu-rows) > .sheet-head::after {
+      display: none;
+    }
+
+    .overlay-card:has(> .menu-rows) > :is(.menu-rows, .menu-toggles, .menu-sofar) {
+      grid-column: 1 / -1;
+    }
+
+    .menu-rows {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 1.5rem;
+      margin-top: 0.5rem;
+    }
+
+    .menu-row {
+      min-height: 2.75rem;
+    }
+
+    .menu-toggles {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 1.5rem;
+      margin-top: 0.25rem;
+    }
+
+    .menu-sofar {
+      margin-top: 0.25rem;
+      padding-top: 0.6rem;
+    }
+
+    .menu-sofar > div {
+      flex-direction: row-reverse;
+      align-items: baseline;
+      justify-content: flex-end;
+      gap: 0.45rem;
+    }
+
+    .menu-sofar dd {
+      font-size: 1.375rem;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .menu-toggles .setting-label {
+      display: grid;
+      align-content: center;
+      min-height: 44px;
+    }
+  }
+
   /* ---------- settings ---------------------------------------------------- */
 
   .tabs {
@@ -368,7 +457,7 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 15.5rem);
   }
 
-  @media (max-width: 480px) {
+  @media (min-width: 421px) and (max-width: 480px) {
     .setting-wide {
       grid-template-columns: minmax(5.5rem, 0.35fr) minmax(0, 1fr);
     }
@@ -488,7 +577,85 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
     gap: 0.5rem;
-    margin-top: 0.75rem;
+  }
+
+  /* Your data is a short tab in a sheet of fixed height. It is set as a page:
+     what is here at the top, and the ways to erase it along the foot. */
+  .settings-ledger {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+
+  .settings-ledger > .sheet-lede {
+    margin: 0;
+  }
+
+  .data-counts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 1rem;
+    margin: 1.5rem 0 1.25rem;
+  }
+
+  .data-counts > div {
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: flex-end;
+    gap: 0.35rem;
+  }
+
+  .data-counts dd {
+    margin: 0;
+    font-family: var(--voice-font);
+    font-size: 2.5rem;
+    line-height: 1;
+    font-variant-numeric: lining-nums tabular-nums;
+    color: var(--ink);
+  }
+
+  .data-counts dt {
+    font-size: 0.8125rem;
+    line-height: 1.35;
+    color: var(--ink-faint);
+  }
+
+  .settings-erase {
+    margin-top: auto;
+    padding-top: 1.5rem;
+  }
+
+  .settings-erase > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 10rem;
+    align-items: center;
+    gap: 0.5rem 1.25rem;
+    padding-block: 0.75rem;
+    border-top: 1px solid var(--ink-ghost);
+  }
+
+  .settings-erase > div:last-child {
+    padding-bottom: 0;
+  }
+
+  .settings-erase p {
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--ink-faint);
+    text-wrap: pretty;
+  }
+
+  @media (max-width: 420px) {
+    .settings-erase > div {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    /* The longest names need the whole row on a narrow phone. */
+    .setting-wide {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 0.35rem;
+    }
   }
 
   .settings-status {

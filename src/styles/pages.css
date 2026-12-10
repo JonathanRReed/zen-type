@@ -195,6 +195,12 @@
     color: var(--ink);
   }
 
+  @media (pointer: coarse) {
+    .notes-foot li a {
+      padding: 0.7rem 0;
+    }
+  }
+
   .notes-foot li a[aria-current='page'] {
     text-decoration: underline;
     text-decoration-color: var(--theme-accent);
@@ -347,6 +353,24 @@
     bottom: 0.55rem;
     height: 1px;
     background: var(--theme-accent);
+  }
+
+  /* Five links stay on one line on a phone. */
+  @media (max-width: 420px) {
+    .page-nav {
+      margin-inline: -0.4rem;
+    }
+
+    .page-nav a {
+      justify-content: center;
+      min-width: 2.75rem;
+      padding: 0 0.4rem;
+    }
+
+    .page-nav a[aria-current='page']::after {
+      left: 0.4rem;
+      right: 0.4rem;
+    }
   }
 
   .page-nav a:active,

@@ -90,7 +90,7 @@ export const FONT_LABELS: Record<FontOption, string> = {
   'Newsreader': 'Newsreader, a book serif',
   'Literata': 'Literata, a sturdier serif',
   'Hanken Grotesk': 'Hanken Grotesk, a plain sans',
-  'Atkinson Hyperlegible': 'Atkinson Hyperlegible, built for clarity',
+  'Atkinson Hyperlegible': 'Atkinson Hyperlegible',
   'JetBrains Mono': 'JetBrains Mono, fixed width',
   'System': 'Your system font',
 };

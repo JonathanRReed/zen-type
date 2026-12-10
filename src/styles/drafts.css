@@ -947,6 +947,28 @@
     animation: none;
   }
 
+  /* A narrow window or a phone on its side: the list gives up some width and
+     the count keeps to words, so the number is never cut off. */
+  @media (min-width: 761px) and (max-width: 1100px) {
+    .drafts-layout {
+      grid-template-columns: 15rem minmax(0, 1fr);
+    }
+
+    .drafts-count-more {
+      display: none;
+    }
+
+    .drafts-side-title {
+      font-size: 1.25rem;
+    }
+  }
+
+  @media (min-width: 761px) and (max-height: 520px) {
+    .drafts-side-foot .sheet-meta {
+      display: none;
+    }
+  }
+
   /* ---------- phones --------------------------------------------------- */
 
   /* One scrolling page: the list, then the draft, then its notes and panes.
@@ -1166,7 +1188,7 @@
   }
 
   @media (pointer: coarse) {
-    .drafts-screen :is(.btn, .chip, .draft-item, .draft-tag button, .sheet-close, .icon-btn, .jump-option, .setting-label, input[type="search"]) {
+    .drafts-screen :is(.btn, .chip, .draft-item, .draft-tag button, .sheet-close, .icon-btn, .jump-option, .setting-label, input[type="search"], .draft-title) {
       min-height: 44px;
     }
 

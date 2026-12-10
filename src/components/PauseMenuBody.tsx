@@ -145,11 +145,21 @@ const PauseMenuBody: React.FC<PauseMenuBodyProps> = ({ mode, open, onClose }) =>
               </div>
             </div>
 
-            <dl className="menu-sofar" aria-label="So far">
-              <div><dt>words so far</dt><dd>{stats.totalWords.toLocaleString()}</dd></div>
-              <div><dt>best wpm</dt><dd>{stats.bestWpm}</dd></div>
-              <div><dt>{streak === 1 ? 'day in a row' : 'days in a row'}</dt><dd>{streak}</dd></div>
-            </dl>
+            {/* A row of zeroes reads as a failing score, so a first visit
+                gets told what will be counted instead. */}
+            {stats.sessionsCompleted === 0 && stats.totalWords === 0 && streak === 0 ? (
+              <p className="menu-sofar menu-sofar-empty">
+                {mode === 'zen'
+                  ? 'Nothing counted yet. Write for a while and your words and days start adding up here.'
+                  : 'Nothing counted yet. Finish one quote and your words, speed and days start adding up here.'}
+              </p>
+            ) : (
+              <dl className="menu-sofar" aria-label="So far">
+                <div><dt>words so far</dt><dd>{stats.totalWords.toLocaleString()}</dd></div>
+                <div><dt>best wpm</dt><dd>{stats.bestWpm || '–'}</dd></div>
+                <div><dt>{streak === 1 ? 'day in a row' : 'days in a row'}</dt><dd>{streak}</dd></div>
+              </dl>
+            )}
           </>
         )}
 
