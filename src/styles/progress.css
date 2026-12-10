@@ -1,0 +1,136 @@
+@layer components {
+  .progress-overview {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.75rem 2rem;
+    margin: 0 0 1.75rem;
+    font-family: var(--voice-font);
+  }
+
+  .progress-practice {
+    font-size: 1.4rem;
+    line-height: 1.1;
+  }
+
+  .progress-practice strong {
+    font-size: 3.25rem;
+    font-weight: 400;
+  }
+
+  .progress-consecutive,
+  .progress-totals dt {
+    color: var(--ink-soft);
+  }
+
+  .progress-totals {
+    display: flex;
+    gap: 1.5rem;
+    font-size: 0.9375rem;
+  }
+
+  .progress-totals dd {
+    font-size: 1.25rem;
+  }
+
+  .progress-sheet :is(.progress-months, .progress-weeks) {
+    min-width: 0;
+    grid-template-columns: repeat(16, minmax(0, 1fr));
+  }
+
+  .progress-sheet .progress-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    color: var(--ink);
+  }
+
+  .progress-sheet .progress-cell:is(.level-3, .level-4) {
+    color: var(--ink-inverse);
+  }
+
+  .progress-mark {
+    display: inline-block;
+    flex: none;
+    width: 5px;
+    height: 5px;
+  }
+
+  .progress-mark.is-passage {
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  .progress-mark.is-prompt {
+    border: 1px solid currentColor;
+    transform: rotate(45deg);
+  }
+
+  .progress-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.125rem 1rem;
+    margin: 0.375rem 0 0;
+    font-family: var(--voice-font);
+    font-size: 0.875rem;
+  }
+
+  .progress-legend > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .progress-shelf {
+    list-style-type: '';
+    font-family: var(--voice-font);
+  }
+
+  .progress-shelf li {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.125rem 0.75rem;
+    padding: 0.35rem 0;
+    border-bottom: 1px solid var(--ink-ghost);
+    overflow-wrap: anywhere;
+  }
+
+  .progress-shelf li:last-child {
+    border-bottom: 0;
+  }
+
+  .progress-shelf-meta {
+    font-size: 0.9375rem;
+    color: var(--ink-soft);
+  }
+
+  .progress-kept li {
+    display: grid;
+  }
+
+  .progress-kept-empty {
+    font-family: var(--voice-font);
+    color: var(--ink-soft);
+  }
+
+  .progress-more {
+    width: fit-content;
+    min-height: 44px;
+    padding-block: 0.7rem;
+    font-family: var(--ui-font);
+    font-size: 0.875rem;
+    cursor: pointer;
+  }
+
+  .progress-more:hover {
+    text-decoration: underline;
+  }
+
+  .progress-sheet :is(.progress-legend, .progress-months, .progress-head span, .progress-recent-day, .progress-limit) {
+    color: var(--ink-soft);
+  }
+}
