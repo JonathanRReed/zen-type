@@ -24,7 +24,7 @@ The site ships its own fonts (see `src/assets/fonts/`): Newsreader for the passa
 
 Sound starts off, and the synthesizer is not downloaded until it is turned on. Six keyboard profiles and four ambient sounds use Web Audio rather than audio files.
 
-Nine themes have cursor- and typing-responsive WebGL2 backgrounds: eight dark scenes built on the Rosé Pine palette, and Washi, a light one (ink on paper). Reduced motion freezes the scene; low-power mode stops it.
+Ten themes have WebGL2 backgrounds that respond to the cursor and typing. Eight dark themes use the Rosé Pine palette. The two light themes are Washi, with ink on paper, and Clay, with afternoon light and the rings of a pottery wheel. Reduced motion freezes the scene. Low-power mode stops it.
 
 Settings and statistics use `localStorage`; drafts use IndexedDB. Export everything to JSON before clearing browser storage or moving devices. Settings also provides restore, reset-statistics, and delete-everything controls.
 

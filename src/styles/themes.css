@@ -211,7 +211,7 @@ html.theme-glacier .theme-layer {
     linear-gradient(176deg, color-mix(in oklab, var(--gla-3) 76%, #ffffff 8%) 0%, var(--gla-1) 56%, var(--gla-0) 100%);
 }
 
-/* Washi: ink on paper. The one light theme, so it restates the palette as
+/* Washi: ink on paper. This light theme restates the palette as
    well as the accents: paper for the surfaces, sumi for the ink, indigo for
    the caret, and vermilion only for the sun. */
 html.theme-washi {
@@ -245,6 +245,40 @@ html.theme-washi .theme-layer {
     radial-gradient(ellipse 140% 100% at 50% 50%, transparent 55%, rgb(120 100 60 / 0.12) 100%),
     radial-gradient(circle 6vh at 80% 19%, #b8402ab8 0 97%, transparent 100%),
     linear-gradient(180deg, #f3eee2 0%, #ebe4d4 62%, #d9d2c3 100%);
+}
+
+/* Clay: ivory paper lit by an afternoon window. */
+html.theme-clay {
+  color-scheme: light;
+  --scene-floor: #e7d7c4;
+  --rp-base: #f2eee5;
+  --rp-surface: #f8f3e9;
+  --rp-overlay: #e9dece;
+  --rp-muted: #706555;
+  --rp-subtle: #595044;
+  --rp-text: #1f1c19;
+  --rp-love: #a3352b;
+  --rp-gold: #8b561e;
+  --rp-rose: #97452d;
+  --rp-pine: #435f45;
+  --rp-foam: #4b654b;
+  --rp-iris: #68517d;
+  --theme-accent: #c4643f;
+  --theme-accent-2: #788a6c;
+  --ink-soft: color-mix(in oklab, var(--ink) 86%, transparent);
+  --ink-faint: color-mix(in oklab, var(--ink) 71%, transparent);
+  --ink-inverse: #f8f3e9;
+  --sheet: #faf5eb;
+  --sheet-shadow: 0 24px 60px -28px rgb(86 53 31 / 0.38);
+  --page-floor: #f2eee5;
+  --theme-gradient: linear-gradient(168deg, #fbf1dc, var(--rp-base) 46%, var(--scene-floor));
+}
+
+html.theme-clay .theme-layer {
+  background:
+    radial-gradient(ellipse 33% 18% at 72% 102%, rgb(196 100 63 / 0.13), transparent 87%, rgb(196 100 63 / 0.06) 94%, transparent 100%),
+    radial-gradient(ellipse 68% 48% at 77% 23%, #fff5dd, transparent),
+    linear-gradient(168deg, var(--rp-base) 30%, var(--scene-floor));
 }
 
 /* Theme swap: the outgoing scene dims and drains a little while the new one

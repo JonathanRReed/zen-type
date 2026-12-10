@@ -20,6 +20,7 @@ const BASE_BY_THEME: Record<ThemeName, [number, number, number]> = {
   Ember: [0.086, 0.039, 0.024],
   Sakura: [0.114, 0.075, 0.133],
   Washi: [0.937, 0.914, 0.863],
+  Clay: [0.949, 0.933, 0.898],
 };
 
 function readPalette(theme: ThemeName): AmbientPalette {
