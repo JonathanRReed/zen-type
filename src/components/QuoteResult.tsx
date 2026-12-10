@@ -49,7 +49,7 @@ function observation({ completion, wpm }: QuoteResultProps): string {
   const comparison = delta === null ? '' : delta === 0
     ? 'you matched your recent average'
     : `you were ${Math.abs(delta)} wpm ${delta > 0 ? 'above' : 'below'} your recent average`;
-  const slowest = rhythm.slowest ? `your slowest word was "${rhythm.slowest.word}"` : '';
+  const slowest = rhythm.slowest ? `your slowest word was “${rhythm.slowest.word}”` : '';
   const details = [slowest, comparison].filter(Boolean).join(', and ');
 
   if (firstClean) {
