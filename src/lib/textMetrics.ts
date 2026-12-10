@@ -244,13 +244,30 @@ export function extractRecentLinesWithOffsets(
   return lines.reverse();
 }
 
+/** A line of Markdown as it would read: the words, without the marks. */
+function plainLine(line: string): string {
+  // Rules and code fences are all marks, so there is nothing to show.
+  if (/^(?:(?:[-*_][ \t]*){3,}|(?:```|~~~).*)$/.test(line)) return '';
+  return line
+    .replace(/^(?:(?:>|#{1,6}(?=\s|$)|[-*+](?=\s)|\d{1,3}[.)](?=\s)|\[[ xX]?\](?=\s|$))\s*)+/, '')
+    .replace(/!?\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])/g, '$1')
+    .replace(/(`+)(.+?)\1/g, '$2')
+    .replace(/(\*{1,3}|~~)(?=\S)(.+?\S|\S)\1/g, '$2')
+    .replace(/(?<![\p{L}\p{N}])(_{1,3})(?=\S)(.+?\S|\S)\1(?![\p{L}\p{N}])/gu, '$2')
+    .replace(/\\([\\`*_{}[\]()#+\-.!>~])/g, '$1')
+    .trim();
+}
+
 /**
- * Extract a short preview string from the first non-empty line of text.
+ * Extract a short preview string from the first line that has words on it,
+ * with its Markdown marks taken off. A first line that only repeats the title
+ * is passed over, since the list already shows the title above it.
  * Scans line by line without splitting the entire document into line arrays.
  */
-export function getDraftPreview(text: string, maxLength: number = 140): string {
+export function getDraftPreview(text: string, maxLength: number = 140, title: string = ''): string {
   if (!text) return '';
   let lineStart = 0;
+  let skipTitle = title.trim().toLowerCase();
   const len = text.length;
 
   while (lineStart < len) {
@@ -267,12 +284,16 @@ export function getDraftPreview(text: string, maxLength: number = 140): string {
     }
 
     if (hasNonWhitespace) {
-      const line = text.slice(lineStart, lineEnd).trim();
+      const line = plainLine(text.slice(lineStart, lineEnd).trim());
       if (line.length > 0) {
-        if (line.length > maxLength) {
-          return `${line.slice(0, maxLength).trim()}…`;
+        const repeatsTitle = line.toLowerCase() === skipTitle;
+        skipTitle = '';
+        if (!repeatsTitle) {
+          if (line.length > maxLength) {
+            return `${line.slice(0, maxLength).trim()}…`;
+          }
+          return line;
         }
-        return line;
       }
     }
 

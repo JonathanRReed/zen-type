@@ -281,7 +281,8 @@ describe('getDraftPreview', () => {
   it('matches legacy preview selection for every UTF-16 code unit', () => {
     for (let code = 0; code <= 0xffff; code++) {
       const text = `${String.fromCharCode(code)}\nActual content`;
-      const expected = text.split('\n').map(line => line.trim()).find(line => line.length > 0) || '';
+      // A lone heading or quote mark is Markdown with no words, so it is passed over.
+      const expected = text.split('\n').map(line => line.trim()).find(line => line.length > 0 && line !== '#' && line !== '>') || '';
       expect(getDraftPreview(text)).toBe(expected);
     }
   });
@@ -293,6 +294,25 @@ describe('getDraftPreview', () => {
 
   it('respects custom maxLength parameter', () => {
     expect(getDraftPreview('Hello World', 5)).toBe('Hello…');
+  });
+
+  it.each([
+    ['# Morning page', 'Morning page'],
+    ['## Dear Sam, ##', 'Dear Sam, ##'],
+    ['> - [ ] call the **library**', 'call the library'],
+    ['1. I _finally_ read [the book](https://example.com).', 'I finally read the book.'],
+    ['***Really*** `right` and ~~wrong~~', 'Really right and wrong'],
+    ['---\n```js\nconst a = 1;', 'const a = 1;'],
+    ['snake_case_name costs 3 * 4 * 5', 'snake_case_name costs 3 * 4 * 5'],
+    ['-5 degrees, #hashtag', '-5 degrees, #hashtag'],
+  ])('reads %j without its Markdown marks', (body, preview) => {
+    expect(getDraftPreview(body)).toBe(preview);
+  });
+
+  it('passes over a first line that only repeats the title', () => {
+    expect(getDraftPreview('# Morning page\n\nThe kettle is on.', undefined, 'Morning page')).toBe('The kettle is on.');
+    expect(getDraftPreview('# Morning page', undefined, 'Morning page')).toBe('');
+    expect(getDraftPreview('Later\nMorning page', undefined, 'Morning page')).toBe('Later');
   });
 });
 

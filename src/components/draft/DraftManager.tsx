@@ -647,7 +647,7 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
               {visibleDrafts.map(draft => {
                 const isActive = currentDraft?.id === draft.id;
                 const displayTitle = draft.title.trim() || 'Untitled';
-                const previewText = getDraftPreview(draft.body);
+                const previewText = getDraftPreview(draft.body, undefined, displayTitle);
                 const tagsToShow = draft.tags.slice(0, 2);
                 const deepest = deepestByDraft?.get(draft.id);
 
