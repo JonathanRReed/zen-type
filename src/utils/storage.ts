@@ -201,6 +201,7 @@ export interface Stats {
   averageAccuracy: number;
   zenSessions: number;
   quoteSessions: number;
+  hasCleanQuote?: boolean;
 }
 
 export interface SessionSummary {
@@ -229,6 +230,12 @@ export interface SessionRecord {
   accuracy?: number;
   quoteId?: string;
   errors?: { slip: number; skip: number; extra: number };
+}
+
+export function isCleanQuote(session: Pick<SessionRecord, 'mode' | 'errors' | 'accuracy'>): boolean {
+  if (session.mode !== 'quote') return false;
+  const { errors } = session;
+  return errors ? errors.slip + errors.skip + errors.extra === 0 : session.accuracy === 100;
 }
 
 /** @deprecated Old 10-entry log shape, kept so older exports still parse. */
@@ -568,12 +575,16 @@ export function recordSession(summary: SessionSummary): SessionRecord {
   const wpm = summary.wpm !== undefined ? Math.max(0, Math.round(summary.wpm)) : Math.round((chars / 5) / Math.max(0.01, minutes));
 
   const stats = getStats();
+  const history = getHistory();
   stats.totalWords += words;
   stats.totalChars += chars;
   stats.totalTime += timeSec;
   stats.sessionsCompleted += 1;
   if (summary.mode === 'zen') stats.zenSessions += 1; else stats.quoteSessions += 1;
   if (summary.mode === 'quote' && wpm > 0) stats.bestWpm = Math.max(stats.bestWpm, wpm);
+  if (!stats.hasCleanQuote && summary.mode === 'quote' && (isCleanQuote(summary) || history.some(isCleanQuote))) {
+    stats.hasCleanQuote = true;
+  }
   if (summary.accuracy !== undefined) {
     const priorCount = Math.max(0, stats.quoteSessions - 1);
     const totalAccuracy = stats.averageAccuracy * priorCount;
@@ -594,7 +605,6 @@ export function recordSession(summary: SessionSummary): SessionRecord {
     ...(summary.quoteId ? { quoteId: summary.quoteId } : {}),
     ...(summary.errors ? { errors: summary.errors } : {}),
   };
-  const history = getHistory();
   history.push(record);
   saveHistory(history);
 

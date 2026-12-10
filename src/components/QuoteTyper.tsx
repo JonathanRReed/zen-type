@@ -1,10 +1,12 @@
-import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useReducer } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import {
   recordSession,
+  getHistory,
   getSettings,
   updateSettings,
   getStats,
   getStreak,
+  isCleanQuote,
   getHints,
   markHint,
   getStoragePersistenceErrorEvent,
@@ -15,13 +17,14 @@ import { markInteractiveReady } from '../utils/interactiveReady';
 import { computeTextMetrics } from '../lib/textMetrics';
 import { useGlidingCaret } from '../hooks/useGlidingCaret';
 import { loadQuotes, pickQuote, getFallbackQuotes, splitSource, type Quote } from '../utils/quotes';
-import QuoteResult from './QuoteResult';
+import QuoteResult, { type QuoteCompletion } from './QuoteResult';
 import CustomTextDialog from './CustomTextDialog';
 import { audio } from '../utils/audio';
 import { publishLiveStats, resetLiveStats } from '../utils/liveStats';
 import { downloadShareCard } from '../utils/shareCard';
 import { markTyping, clearTyping } from '../utils/focusMode';
-import { INITIAL_TYPING, typingReducer, typedRuns, describeMistakes } from '../utils/typingEngine';
+import { INITIAL_TYPING, typingReducer, typedRuns, describeMistakes, type TypingAction } from '../utils/typingEngine';
+import { analyzeRhythm, ghostCursorAt, recentQuoteAverage, type TimedKey } from '../utils/rhythm';
 import { isStrayTypingKey } from '../utils/strayKey';
 import { feel, feelAt } from '../utils/feel';
 
@@ -61,10 +64,13 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
     ...(quoteId ? { id: quoteId } : {}),
   });
   const activeQuote = active.text;
-  const [ts, dispatch] = useReducer(typingReducer, INITIAL_TYPING);
+  const [ts, setTyping] = useState(INITIAL_TYPING);
+  const typingRef = useRef(INITIAL_TYPING);
+  const keysRef = useRef<TimedKey[]>([]);
+  const ghostRef = useRef<{ offsets: number[]; seconds: number } | null>(null);
   const { cursor, errors, correct: correctChars, total: totalTyped, counts: errorCounts, complete: isComplete } = ts;
 
-  const [completion, setCompletion] = useState<{ streak: number; personalBest: boolean } | null>(null);
+  const [completion, setCompletion] = useState<QuoteCompletion | null>(null);
   const [showAudioHint, setShowAudioHint] = useState(false);
   const [touchIdle, setTouchIdle] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
@@ -86,28 +92,54 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
   const activeRef = useRef(active);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [progressAnnouncement, setProgressAnnouncement] = useState<string | null>(null);
-  const [ghostCursor, setGhostCursor] = useState<number>(-1);
+  const [pacer, setPacer] = useState<{ index: number; replay: boolean } | null>(null);
   const progressTimeoutRef = useRef<number | null>(null);
   const autoAdvance = !!settings.autoAdvanceQuotes;
+  const autoAdvanceDelay = Number(settings.autoAdvanceDelayMs ?? 1500);
 
   useEffect(() => { activeRef.current = active; }, [active]);
 
-  // Target-WPM pacer: a marker that moves through the quote at the chosen pace.
+  // Schedule the next character boundary instead of polling between steps.
   useEffect(() => {
     if (!ts.startedAt || isComplete) return;
-    const targetWpm = settings.targetWpm || 0;
-    if (targetWpm <= 0) return;
+    const offsets = ghostRef.current?.offsets;
+    const targetWpm = settings.targetWpm ?? 0;
+    if (!offsets && targetWpm <= 0) return;
+
     const startMs = ts.startedAt;
-    const interval = window.setInterval(() => {
-      const elapsedSec = (Date.now() - startMs) / 1000;
-      const targetCps = (targetWpm * 5) / 60;
-      setGhostCursor(Math.min(activeQuote.length - 1, Math.floor(elapsedSec * targetCps)));
-    }, 80);
+    const stepMs = 12_000 / targetWpm;
+    let timer: number;
+    const step = () => {
+      const elapsed = Math.max(0, Date.now() - startMs);
+      const index = offsets
+        ? ghostCursorAt(offsets, elapsed)
+        : Math.min(activeQuote.length - 1, Math.floor(elapsed / stepMs));
+      setPacer({ index, replay: !!offsets });
+      const next = offsets ? offsets[index] : index < activeQuote.length - 1 ? (index + 1) * stepMs : undefined;
+      if (next !== undefined) timer = window.setTimeout(step, Math.max(1, Math.ceil(next - elapsed)));
+    };
+    timer = window.setTimeout(step, 0);
     return () => {
-      window.clearInterval(interval);
-      setGhostCursor(-1);
+      window.clearTimeout(timer);
+      setPacer(null);
     };
   }, [ts.startedAt, isComplete, activeQuote.length, settings.targetWpm]);
+
+  // Apply actions in order even when several characters arrive in one input
+  // event. Log only the keys the same reducer accepts, outside React render.
+  const dispatch = useCallback((action: TypingAction) => {
+    const previous = typingRef.current;
+    const now = Date.now();
+    const next = typingReducer(previous, action, now);
+    if (next === previous) return;
+    if (action.type === 'type') {
+      keysRef.current.push({ index: previous.cursor, at: now, correct: !next.errors.has(previous.cursor) });
+    } else if (action.type === 'reset') {
+      keysRef.current = [];
+    }
+    typingRef.current = next;
+    setTyping(next);
+  }, []);
 
   const handleReset = useCallback(() => {
     dispatch({ type: 'reset' });
@@ -121,7 +153,7 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
     setProgressAnnouncement(null);
     lastAnnouncedProgress.current = 0;
     inputRef.current?.focus();
-  }, []);
+  }, [dispatch]);
 
   const elapsedSec = ts.startedAt && ts.endedAt ? (ts.endedAt - ts.startedAt) / 1000 : 0;
   const wpmValue = elapsedSec > 0 ? Math.round((correctChars / 5) / (elapsedSec / 60)) : 0;
@@ -138,6 +170,7 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
   }, []);
 
   const loadNext = useCallback((next: Quote) => {
+    ghostRef.current = null;
     const value: ActiveQuote = {
       id: next.id,
       text: next.text,
@@ -149,6 +182,12 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
     setReplaced(true);
     handleReset();
   }, [handleReset]);
+
+  const onNext = useCallback(() => window.dispatchEvent(new CustomEvent('newQuote')), []);
+  const onAutoNext = useCallback(() => {
+    const pool = quotesRef.current.length ? quotesRef.current : STATIC_FALLBACK_QUOTES;
+    loadNext(nextQuote(pool));
+  }, [loadNext, nextQuote]);
 
   useEffect(() => {
     let mounted = true;
@@ -269,7 +308,9 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
     const minutes = (end.getTime() - start.getTime()) / 1000 / 60;
     const wpm = minutes > 0 ? Math.round((ts.correct / 5) / minutes) : 0;
     const accuracy = ts.total === 0 ? 100 : Math.round((ts.correct / ts.total) * 100);
-    const previousBest = (() => { try { return getStats().bestWpm; } catch { return 0; } })();
+    const stats = getStats();
+    const history = getHistory();
+    const rhythm = analyzeRhythm(activeRef.current.text, keysRef.current);
 
     const summary = {
       mode: 'quote' as const,
@@ -289,7 +330,15 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
     }
     let streak = 0;
     try { streak = getStreak(); } catch { /* storage blocked */ }
-    setCompletion({ streak, personalBest: wpm > previousBest && previousBest > 0 });
+    setCompletion({
+      streak,
+      personalBest: wpm > stats.bestWpm && stats.bestWpm > 0,
+      rhythm,
+      averageWpm: recentQuoteAverage(history),
+      passageNumber: Math.max(stats.quoteSessions, history.filter(session => session.mode === 'quote').length) + 1,
+      firstClean: !rhythm.scars.size && !stats.hasCleanQuote && !history.some(isCleanQuote),
+      previousSeconds: ghostRef.current?.seconds ?? null,
+    });
 
     window.dispatchEvent(new CustomEvent('quoteComplete', { detail: summary }));
 
@@ -312,16 +361,7 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
 
     announceProgress(100);
 
-    if (getSettings().autoAdvanceQuotes) {
-      const delay = Math.max(0, getSettings().autoAdvanceDelayMs ?? 1500);
-      const timer = window.setTimeout(() => {
-        const pool = quotesRef.current.length ? quotesRef.current : STATIC_FALLBACK_QUOTES;
-        loadNext(nextQuote(pool));
-      }, delay);
-      return () => window.clearTimeout(timer);
-    }
-    return undefined;
-  }, [isComplete, ts.startedAt, ts.endedAt, ts.correct, ts.total, ts.counts, announceProgress, loadNext, nextQuote]);
+  }, [isComplete, ts.startedAt, ts.endedAt, ts.correct, ts.total, ts.counts, announceProgress]);
 
   const { box: textRef, target: nowRef, caret: caretRef } = useGlidingCaret<HTMLParagraphElement, HTMLSpanElement, HTMLSpanElement>([cursor, activeQuote, isComplete]);
 
@@ -367,11 +407,11 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
   const typeCharacter = useCallback((ch: string, timeStamp: number) => {
     markTyping();
     dispatch({ type: 'type', ch, ts: timeStamp, quote: activeRef.current.text, debounceMs: Math.max(0, getSettings().debounceMs || 0) });
-  }, []);
+  }, [dispatch]);
 
   const backspace = useCallback(() => {
     dispatch({ type: 'backspace' });
-  }, []);
+  }, [dispatch]);
 
   /** One keystroke, a character or Backspace, as typed on a physical keyboard. */
   const deliverKey = useCallback((key: string, repeat: boolean, timeStamp: number) => {
@@ -534,11 +574,18 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
     setTouchIdle(false);
   };
 
-  const runs = useMemo(() => typedRuns(activeQuote, cursor, errors), [activeQuote, cursor, errors]);
-  const pace = ghostCursor > cursor && ghostCursor < activeQuote.length ? ghostCursor : -1;
+  const scars = completion?.rhythm.scars;
+  const runs = useMemo(() => typedRuns(activeQuote, cursor, errors, scars), [activeQuote, cursor, errors, scars]);
+  const paceAhead = pacer && pacer.index > cursor && pacer.index < activeQuote.length ? pacer.index : -1;
+  const paceBehind = pacer?.replay && pacer.index < cursor ? pacer.index : -1;
   const credit = useMemo(() => splitSource(active.source), [active.source]);
 
-  const shareCard = () => {
+  const handleAgain = () => {
+    if (completion) ghostRef.current = { offsets: completion.rhythm.offsets, seconds: elapsedSec };
+    handleReset();
+  };
+
+  const shareCard = (signal: AbortSignal) =>
     downloadShareCard({
       timeSec: elapsedSec,
       wpm: wpmValue,
@@ -549,8 +596,7 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
       ...(active.author ? { author: active.author } : {}),
       ...(active.source ? { source: active.source } : {}),
       bestWpm: !!completion?.personalBest,
-    }).catch((e: unknown) => console.error('Share card failed', e));
-  };
+    }, signal);
 
   return (
     <div className={`quote-stage${isComplete ? ' is-complete' : ''}`}>
@@ -605,19 +651,30 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
           data-cursor={cursor}
           data-errors={errors.size}
         >
-          {runs.map(run => (
-            <span key={run.key} className={`q-${run.kind}`}>{run.text}</span>
-          ))}
+          {runs.map(run => {
+            const offset = paceBehind - run.start;
+            return (
+              <span key={run.key} className={`q-${run.kind}`}>
+                {offset < 0 || offset >= run.text.length ? run.text : (
+                  <>
+                    {run.text.slice(0, offset)}
+                    <span className="q-pace">{run.text[offset]}</span>
+                    {run.text.slice(offset + 1)}
+                  </>
+                )}
+              </span>
+            );
+          })}
           {cursor < activeQuote.length && (
             <span ref={nowRef} className="q-now">{activeQuote[cursor]}</span>
           )}
-          {pace === -1 ? (
+          {paceAhead === -1 ? (
             activeQuote.slice(cursor + 1)
           ) : (
             <>
-              {activeQuote.slice(cursor + 1, pace)}
-              <span className="q-pace">{activeQuote[pace]}</span>
-              {activeQuote.slice(pace + 1)}
+              {activeQuote.slice(cursor + 1, paceAhead)}
+              <span className="q-pace">{activeQuote[paceAhead]}</span>
+              {activeQuote.slice(paceAhead + 1)}
             </>
           )}
           {!isComplete && <span ref={caretRef} className="passage-caret" aria-hidden="true" />}
@@ -646,19 +703,20 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
         )}
       </div>
 
-      {isComplete && (
+      {isComplete && completion && (
         <QuoteResult
           wpm={wpmValue}
           accuracy={accuracyValue}
           seconds={elapsedSec}
           mistakes={describeMistakes(errorCounts)}
-          personalBest={!!completion?.personalBest}
-          streak={completion?.streak ?? 0}
+          completion={completion}
           showAudioHint={showAudioHint}
           autoAdvance={autoAdvance}
+          autoAdvanceDelayMs={Number.isFinite(autoAdvanceDelay) ? Math.max(0, autoAdvanceDelay) : 1500}
           onDismissAudioHint={() => setShowAudioHint(false)}
-          onNext={() => window.dispatchEvent(new CustomEvent('newQuote'))}
-          onAgain={handleReset}
+          onNext={onNext}
+          onAutoNext={onAutoNext}
+          onAgain={handleAgain}
           onSave={shareCard}
           onProgress={() => window.dispatchEvent(new CustomEvent('toggleProgress', { detail: true }))}
           onToggleAutoAdvance={() => updateSettings({ autoAdvanceQuotes: !autoAdvance })}

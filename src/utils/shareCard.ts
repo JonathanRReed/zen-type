@@ -465,7 +465,7 @@ function renderShareCard(input: ShareCardInput): HTMLCanvasElement {
   canvas.width = WIDTH * scale;
   canvas.height = HEIGHT * scale;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return canvas;
+  if (!ctx) throw new Error('Canvas is unavailable');
   ctx.scale(scale, scale);
 
   const c: Colors = {
@@ -566,14 +566,31 @@ async function fontsReady(): Promise<void> {
   }
 }
 
-export async function downloadShareCard(input: ShareCardInput): Promise<void> {
+export const SHARE_CARD_TIMEOUT_MS = 8000;
+
+export async function downloadShareCard(input: ShareCardInput, signal: AbortSignal): Promise<void> {
+  const deadline = performance.now() + SHARE_CARD_TIMEOUT_MS;
   await fontsReady();
+  signal.throwIfAborted();
   const canvas = renderShareCard(input);
+  const png = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(blob => {
+      if (blob) resolve(blob);
+      else reject(new Error('PNG encoding failed'));
+    }, 'image/png');
+  });
+  signal.throwIfAborted();
+  if (performance.now() >= deadline) throw new Error('PNG generation timed out');
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   const a = document.createElement('a');
-  a.href = canvas.toDataURL('image/png');
+  const url = URL.createObjectURL(png);
+  a.href = url;
   a.download = `zen-typer-${stamp}.png`;
   document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+  try {
+    a.click();
+  } finally {
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }

@@ -4,12 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import QuoteTyper from '../QuoteTyper';
 import type * as QuotesModule from '../../utils/quotes';
 import { getLiveStats } from '../../utils/liveStats';
-import { updateSettings } from '../../utils/storage';
+import { downloadShareCard } from '../../utils/shareCard';
+import { recordSession, resetAllData, updateSettings } from '../../utils/storage';
 
 vi.mock('../../utils/quotes', async (importOriginal) => ({
   ...await importOriginal<typeof QuotesModule>(),
   loadQuotes: vi.fn().mockResolvedValue([]),
 }));
+vi.mock('../../utils/shareCard', () => ({ downloadShareCard: vi.fn(), SHARE_CARD_TIMEOUT_MS: 8000 }));
 
 let host: HTMLDivElement;
 let root: Root;
@@ -32,6 +34,7 @@ describe('QuoteTyper', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-01T12:00:00Z'));
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    resetAllData();
     updateSettings({ reducedMotion: true, autoAdvanceQuotes: false, debounceMs: 0, soundEnabled: false, targetWpm: 0 });
     host = document.createElement('div');
     document.body.appendChild(host);
@@ -45,6 +48,7 @@ describe('QuoteTyper', () => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.mocked(downloadShareCard).mockReset();
   });
 
   function finishQuote() {
@@ -129,6 +133,126 @@ describe('QuoteTyper', () => {
       act(() => vi.advanceTimersByTime(700));
       expect(host.querySelector('.q-pace')).toBeNull();
     });
+
+    it('leaves a scar on a corrected letter after the run ends', () => {
+      type('x');
+      type('Backspace');
+      finishQuote();
+      expect(host.querySelector('.q-scar')?.textContent).toBe('C');
+      expect(host.querySelector('.q-miss')).toBeNull();
+      expect(passage().textContent).toBe('Code');
+    });
+
+    it('keeps each character from a single mobile input event in order', () => {
+      const input = host.querySelector<HTMLInputElement>('[data-typing-surface]')!;
+      input.value = 'Cxde';
+      act(() => input.dispatchEvent(new InputEvent('input', { bubbles: true })));
+      expect(progress()).toEqual({ cursor: 4, errors: 1 });
+      expect(host.querySelector('.q-scar')?.textContent).toBe('o');
+    });
+
+    it('replays the last attempt at its recorded pace and compares the time', () => {
+      finishQuote();
+      act(() => updateSettings({ targetWpm: 60 }));
+      act(() => button('Type again').click());
+      type('C');
+      act(() => vi.advanceTimersByTime(400));
+      expect(host.querySelector('.q-pace')).toBeNull();
+      act(() => vi.advanceTimersByTime(600));
+      expect(host.querySelector('.q-pace')?.textContent).toBe('d');
+      for (const character of 'ode') {
+        act(() => vi.advanceTimersByTime(100));
+        type(character);
+      }
+      expect(host.querySelector('.result-note')?.textContent).toContain('1.7 s faster than your last run.');
+    });
+
+    it('shows the replay marker in already-typed text when the typist is ahead', () => {
+      finishQuote();
+      act(() => button('Type again').click());
+      type('C');
+      type('o');
+      act(() => vi.advanceTimersByTime(100));
+      expect(host.querySelector('.q-done .q-pace')?.textContent).toBe('o');
+      expect(passage().textContent).toBe('Code');
+    });
+  });
+
+  describe('result actions', () => {
+    it('counts down in reduced motion and advances after the configured delay', () => {
+      act(() => updateSettings({ autoAdvanceQuotes: true, autoAdvanceDelayMs: 1500 }));
+      finishQuote();
+      expect(host.querySelector('.result-seconds')?.textContent).toBe('2 s');
+      act(() => vi.advanceTimersByTime(500));
+      expect(host.querySelector('.result-seconds')?.textContent).toBe('1 s');
+      act(() => vi.advanceTimersByTime(999));
+      expect(host.querySelector('.result')).not.toBeNull();
+      act(() => vi.advanceTimersByTime(1));
+      expect(host.querySelector('.result')).toBeNull();
+    });
+
+    it('cancels auto-advance for this quote on focus or a non-Enter key', () => {
+      act(() => updateSettings({ autoAdvanceQuotes: true, autoAdvanceDelayMs: 1500 }));
+      finishQuote();
+      type('Shift');
+      expect(host.querySelector('.result-seconds')).toBeNull();
+      act(() => vi.advanceTimersByTime(2000));
+      expect(host.querySelector('.result')).not.toBeNull();
+      act(() => button('Type again').click());
+
+      finishQuote();
+      act(() => button('Next quote').focus());
+      expect(host.querySelector('.result-seconds')).toBeNull();
+      act(() => vi.advanceTimersByTime(2000));
+      expect(host.querySelector('.result')).not.toBeNull();
+    });
+
+    it('reports a save in progress and clears the saved label after 1.6 seconds', async () => {
+      let done!: () => void;
+      vi.mocked(downloadShareCard).mockImplementationOnce(() => new Promise<void>(resolve => { done = resolve; }));
+      finishQuote();
+      act(() => button('Save as image').click());
+      expect(button('Saving…')).toBeDefined();
+      await act(async () => done());
+      expect(button('Saved')).toBeDefined();
+      act(() => vi.advanceTimersByTime(1600));
+      expect(button('Save as image')).toBeDefined();
+    });
+
+    it('offers a retry when saving fails or exceeds eight seconds', async () => {
+      vi.mocked(downloadShareCard)
+        .mockRejectedValueOnce(new Error('canvas failed'))
+        .mockImplementationOnce(() => new Promise<void>(() => undefined));
+      finishQuote();
+      await act(async () => button('Save as image').click());
+      expect(button("Couldn't save")).toBeDefined();
+      act(() => button("Couldn't save").click());
+      act(() => vi.advanceTimersByTime(8000));
+      expect(button("Couldn't save")).toBeDefined();
+      expect(vi.mocked(downloadShareCard).mock.calls.at(-1)?.[1]?.aborted).toBe(true);
+    });
+  });
+
+  it('compares against earlier quotes and marks the first clean run once', () => {
+    const start = new Date('2026-10-01T11:00:00Z');
+    const end = new Date('2026-10-01T11:01:00Z');
+    for (let i = 0; i < 9; i++) {
+      recordSession({
+        mode: 'quote', startedAt: start, endedAt: end, wordsTyped: 10,
+        charactersTyped: 50, wpm: 10, accuracy: 100, errors: { slip: 1, skip: 0, extra: 0 },
+      });
+    }
+    recordSession({ mode: 'zen', startedAt: start, endedAt: end, wordsTyped: 99, charactersTyped: 495 });
+
+    finishQuote();
+    const first = host.querySelector('.result-note')?.textContent;
+    expect(first).toContain('your 10th passage');
+    expect(first).toContain('your first clean run');
+    expect(first).toContain('6 wpm above your recent average');
+
+    act(() => button('Type again').click());
+    finishQuote();
+    expect(host.querySelector('.result-note')?.textContent).not.toContain('first clean');
   });
 
   describe('the passage text', () => {

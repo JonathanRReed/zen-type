@@ -41,7 +41,7 @@ export const INITIAL_TYPING: TypingState = {
   lastTs: 0,
 };
 
-export function typingReducer(state: TypingState, action: TypingAction): TypingState {
+export function typingReducer(state: TypingState, action: TypingAction, now = Date.now()): TypingState {
   switch (action.type) {
     case 'reset':
       return { ...INITIAL_TYPING, errors: new Set<number>() };
@@ -86,8 +86,8 @@ export function typingReducer(state: TypingState, action: TypingAction): TypingS
         counts,
         correct: state.correct + (isCorrect ? 1 : 0),
         total: state.total + 1,
-        startedAt: state.startedAt ?? Date.now(),
-        endedAt: complete ? Date.now() : state.endedAt,
+        startedAt: state.startedAt ?? now,
+        endedAt: complete ? now : state.endedAt,
         complete,
         lastChar: ch,
         lastTs: ts,
@@ -116,7 +116,8 @@ export function mistakesSentence(mistakes: string): string {
 
 export interface Run {
   key: string;
-  kind: 'done' | 'miss';
+  start: number;
+  kind: 'done' | 'miss' | 'scar';
   text: string;
 }
 
@@ -127,13 +128,18 @@ export interface Run {
  * so a keystroke only lengthens the text of the last one: no element is
  * added or removed for a correct key.
  */
-export function typedRuns(text: string, cursor: number, errors: ReadonlySet<number>): Run[] {
+export function typedRuns(text: string, cursor: number, errors: ReadonlySet<number>, scars?: ReadonlySet<number>): Run[] {
   const runs: Run[] = [];
+  const kindAt = (index: number): Run['kind'] =>
+    scars?.has(index) ? 'scar' : errors.has(index) ? 'miss' : 'done';
   let start = 0;
+  let kind = kindAt(start);
   for (let i = 1; i <= cursor; i++) {
-    if (i === cursor || errors.has(i) !== errors.has(start)) {
-      runs.push({ key: `r${start}`, kind: errors.has(start) ? 'miss' : 'done', text: text.slice(start, i) });
+    const next = kindAt(i);
+    if (i === cursor || next !== kind) {
+      runs.push({ key: `r${start}`, start, kind, text: text.slice(start, i) });
       start = i;
+      kind = next;
     }
   }
   return runs;
