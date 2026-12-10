@@ -1,0 +1,233 @@
+/* ==========================================================================
+   Prompt of the day, in Zen Mode. Offered in one quiet line above an empty
+   writing line; once chosen, the prompt moves to the top of the page and a
+   thin line along the writing rule fills toward 100 words. Placement reads
+   --zen-line-bottom from zen.css, so it all follows the line above an
+   on-screen keyboard.
+   ========================================================================== */
+
+@layer components {
+  /* ---------- the offer ---------------------------------------------------- */
+
+  .daily-offer {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--zen-line-bottom) + 4.5rem);
+    width: min(88vw, 34rem);
+    text-align: center;
+    transform: translateX(-50%);
+    animation: daily-arrive 0.28s var(--ease-out) 0.35s both;
+  }
+
+  .daily-offer-text {
+    margin: 0;
+    font-family: var(--voice-font);
+    font-style: italic;
+    font-size: clamp(1.0625rem, 0.95rem + 0.5vw, 1.3125rem);
+    line-height: 1.35;
+    color: var(--ink-soft);
+    text-wrap: balance;
+  }
+
+  .daily-offer-day {
+    margin-right: 0.3em;
+    font-family: var(--ui-font);
+    font-style: normal;
+    font-size: 0.8125rem;
+    color: var(--ink-faint);
+  }
+
+  .daily-offer-actions {
+    display: flex;
+    justify-content: center;
+    gap: 1.5rem;
+    margin-top: 0.4rem;
+  }
+
+  /* Set aside today: one small word where the offer was, to bring it back. */
+  .daily-offer-closed {
+    bottom: calc(var(--zen-line-bottom) + 4rem);
+    animation-delay: 0s;
+  }
+
+  /* ---------- small text controls ----------------------------------------- */
+
+  .daily-prompt-action {
+    position: relative;
+    padding: 0.15rem 0.1rem;
+    border: 0;
+    background: none;
+    font-family: var(--ui-font);
+    font-size: 0.8125rem;
+    color: var(--ink-faint);
+    text-decoration: underline;
+    text-decoration-color: transparent;
+    text-underline-offset: 0.25em;
+    transition:
+      color 0.2s var(--ease-out),
+      text-decoration-color 0.2s var(--ease-out),
+      transform 0.12s var(--ease-out);
+  }
+
+  .daily-offer-actions .daily-prompt-action:first-child {
+    color: var(--ink-soft);
+    text-decoration-color: var(--ink-ghost);
+  }
+
+  /* The word stays small; the place a thumb can press is 44px tall. */
+  .daily-prompt-action::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, (100% - 44px) / 2) -0.5rem;
+  }
+
+  .daily-prompt-action:hover,
+  .daily-prompt-action:focus-visible {
+    color: var(--ink);
+    text-decoration-color: currentColor;
+  }
+
+  .daily-prompt-action:active {
+    transform: scale(0.96);
+  }
+
+  /* ---------- the prompt being written to ---------------------------------- */
+
+  .daily-prompt {
+    position: absolute;
+    top: calc(5rem + env(safe-area-inset-top));
+    left: 50%;
+    width: min(88vw, 36rem);
+    text-align: center;
+    transform: translateX(-50%);
+    transition: opacity 0.5s var(--ease-out);
+    animation: daily-arrive 0.28s var(--ease-out) both;
+  }
+
+  /* The timer has the top spot; the prompt sits under it. */
+  .zen-stage:has(.flow-timer) .daily-prompt {
+    top: calc(7.5rem + env(safe-area-inset-top));
+  }
+
+  .daily-prompt-text {
+    margin: 0;
+    font-family: var(--voice-font);
+    font-style: italic;
+    font-size: clamp(1.125rem, 1rem + 0.55vw, 1.375rem);
+    line-height: 1.35;
+    color: var(--ink-soft);
+    text-wrap: balance;
+  }
+
+  .daily-prompt-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: baseline;
+    gap: 0.25rem 1.1rem;
+    margin: 0.35rem 0 0;
+    font-size: 0.8125rem;
+    color: var(--ink-faint);
+  }
+
+  /* While keys land, the prompt steps back like the rest of the chrome. */
+  html[data-typing='on'] .daily-prompt:not(:focus-within):not(:hover) {
+    opacity: 0.45;
+  }
+
+  /* ---------- the goal ------------------------------------------------------ */
+
+  /* Laid over the writing rule: fills left to right, one word at a time. */
+  .daily-goal {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--zen-line-bottom) - 1px);
+    width: min(92vw, 38rem);
+    height: 2px;
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+
+  .daily-goal > i {
+    position: relative;
+    display: block;
+    height: 100%;
+    border-radius: 1px;
+    background: var(--theme-accent);
+    transform-origin: left center;
+    transition:
+      transform 0.24s var(--ease-out),
+      background-color 1.2s ease;
+  }
+
+  /* Past 100 the line settles into the ink: done, and nothing more asked. */
+  .daily-goal[data-done] > i {
+    background: color-mix(in oklab, var(--theme-accent) 55%, var(--ink-line));
+  }
+
+  .daily-goal-count {
+    position: absolute;
+    top: 0.6rem;
+    right: 0;
+    font-size: 0.75rem;
+    font-variant-numeric: lining-nums tabular-nums;
+    color: var(--ink-faint);
+    white-space: nowrap;
+  }
+
+  /* The moment it reaches 100: the line glows once and lets go. */
+  .daily-goal[data-just-done] > i::after {
+    content: "";
+    position: absolute;
+    inset: -2px 0;
+    border-radius: inherit;
+    box-shadow:
+      0 0 10px var(--theme-accent),
+      0 0 22px color-mix(in oklab, var(--theme-accent) 55%, transparent);
+    opacity: 0;
+    animation: daily-goal-bloom 1.4s cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+
+  html.theme-washi .daily-goal[data-just-done] > i::after,
+  html.theme-clay .daily-goal[data-just-done] > i::after {
+    box-shadow: 0 0 8px color-mix(in oklab, var(--theme-accent) 45%, transparent);
+  }
+
+  /* Over a phone keyboard there is only room for the line itself. */
+  html[data-kb='open'] .daily-goal-count {
+    display: none;
+  }
+
+  @keyframes daily-arrive {
+    from { opacity: 0; transform: translate(-50%, 6px); }
+    to { opacity: 1; transform: translate(-50%, 0); }
+  }
+
+  @keyframes daily-goal-bloom {
+    0% { opacity: 0; }
+    18% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+
+  @media (max-width: 760px) {
+    .daily-offer {
+      bottom: calc(var(--zen-line-bottom) + 3.75rem);
+    }
+
+    .daily-offer-closed {
+      bottom: calc(var(--zen-line-bottom) + 3.25rem);
+    }
+  }
+
+  html[data-motion='off'] .daily-offer,
+  html[data-motion='off'] .daily-prompt,
+  html[data-motion='off'] .daily-goal[data-just-done] > i::after {
+    animation: none;
+  }
+
+  html[data-motion='off'] .daily-prompt,
+  html[data-motion='off'] .daily-prompt-action,
+  html[data-motion='off'] .daily-goal > i {
+    transition: none;
+  }
+}
