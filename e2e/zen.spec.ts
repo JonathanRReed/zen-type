@@ -34,6 +34,23 @@ test('the typed words are saved as a draft', async ({ page }) => {
   await expect.poll(async () => (await draftBodies(page)).map(d => d.body)).toEqual(['a quiet line ']);
 });
 
+test('a committed scene word leaves a brief still tint with reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.clock.install();
+  await open(page, '/zen/');
+  const tint = page.locator('.zen-echo-still');
+  await page.keyboard.insertText('SnOw');
+  await expect(tint).toHaveCount(0);
+  await page.keyboard.press(',');
+  await expect(tint).toBeVisible();
+  await expect(tint).toHaveCSS('animation-name', 'none');
+  await page.clock.fastForward(800);
+  await expect(tint).toHaveCount(0);
+  await page.keyboard.insertText('snows ');
+  await expect(tint).toHaveCount(0);
+  await expect.poll(async () => (await draftBodies(page))[0]?.body).toBe('SnOw,snows ');
+});
+
 test('Backspace brings back the last drifting word and rolls back an already saved commit', async ({ page }) => {
   await open(page, '/zen/');
   const input = page.getByLabel('Free-flow typing input');
@@ -274,9 +291,16 @@ async function draftBodies(page: Page): Promise<Array<{ title: string; body: str
   });
 }
 
-type DailyStore = Record<string, { prompt?: { index: number; words: number; draftId?: string; doneAt?: number; dismissed?: boolean } }>;
+type DailyStore = Record<string, { prompt?: {
+  index: number; words: number; draftId?: string; doneAt?: number; dismissed?: boolean; deepest?: { word: string; rank: number };
+} }>;
 
-test("writing to today's prompt fills the line to 100 words, and a reload keeps it done", async ({ page }) => {
+test("the prompt reveals the deepest word at 100 words and keeps it on reopen", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const listRequests: string[] = [];
+  page.on('request', request => {
+    if (request.url().endsWith('/word-lists/en-v1.txt')) listRequests.push(request.url());
+  });
   await open(page, '/zen/');
   const offer = page.getByRole('group', { name: "Today's prompt" });
   await expect(offer).toBeVisible();
@@ -294,16 +318,26 @@ test("writing to today's prompt fills the line to 100 words, and a reload keeps 
   for (let i = 0; i < 60; i++) await page.keyboard.insertText(`word${i} `);
   await expect(goal).toContainText('60 of 100 words');
   await expect(goal).not.toHaveAttribute('data-done', 'true');
-  for (let i = 60; i < 102; i++) await page.keyboard.insertText(`word${i} `);
+  for (let i = 60; i < 99; i++) await page.keyboard.insertText(`word${i} `);
+  expect(listRequests).toHaveLength(0);
+  await page.keyboard.insertText('chrysalis ');
+  await page.keyboard.insertText('veryimprobabletypo');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('word101 ');
   await expect(goal).toContainText('102 words');
   await expect(goal).toHaveAttribute('data-done', 'true');
   await expect(page.getByRole('status').filter({ hasText: "100 words on today's prompt." })).toBeVisible();
+  const deepest = page.getByRole('button', { name: 'Deepest word today: chrysalis' });
+  await expect(deepest).toBeVisible();
+  expect(listRequests).toHaveLength(1);
+  await deepest.click();
+  await expect(page.getByText('About 45,146th most common in English.')).toBeVisible();
   const note = page.getByText("Tomorrow's prompt arrives at midnight.");
   await expect(note).toBeVisible();
 
   const daily = await localJSON<DailyStore>(page, 'zt.daily');
   const day = Object.values(daily ?? {})[0]?.prompt;
-  expect(day).toMatchObject({ words: 102 });
+  expect(day).toMatchObject({ words: 102, deepest: { word: 'chrysalis', rank: 45_146 } });
   expect(day?.doneAt).toBeGreaterThan(0);
   // The draft is titled with the date and the prompt, and holds the words.
   await expect.poll(async () => (await draftBodies(page)).find(d => d.title.endsWith(promptText))?.body.trim().split(/\s+/).length ?? 0).toBe(102);
@@ -316,12 +350,39 @@ test("writing to today's prompt fills the line to 100 words, and a reload keeps 
   await expect(goal).toHaveAttribute('data-done', 'true');
   await expect(goal).toContainText('102 words');
   await expect(note).toBeVisible();
+  await expect(deepest).toBeVisible();
+  expect(listRequests).toHaveLength(1);
   await expect(page.locator('.daily-prompt-text')).toHaveText(promptText);
   await expect(offer).toHaveCount(0);
   // The arc is full and stays full.
   const scale = await goal.locator('i').evaluate(el => (el as HTMLElement).style.transform);
   expect(scale).toBe('scaleX(1)');
+
+  await page.getByRole('button', { name: 'Done for now' }).click();
+  await expect(page.getByRole('list', { name: 'Drafts' })).toContainText('Deepest word: chrysalis');
 });
+
+for (const listUnavailable of [false, true]) {
+  test(`the prompt milestone survives when ${listUnavailable ? 'the word list fails' : 'deepest word is off'}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    if (!listUnavailable) {
+      await page.addInitScript(() => localStorage.setItem('zt.settings', JSON.stringify({ deepestWord: false })));
+    }
+    let listRequests = 0;
+    await page.route('**/word-lists/en-v1.txt', route => {
+      listRequests++;
+      return route.abort();
+    });
+    await open(page, '/zen/');
+    await page.getByRole('button', { name: 'Write to this' }).click();
+    await expect(page.locator('.daily-goal')).toBeVisible();
+    for (let i = 0; i < 100; i++) await page.keyboard.insertText('chrysalis ');
+    await expect(page.getByRole('status').filter({ hasText: "100 words on today's prompt." })).toBeVisible();
+    if (listUnavailable) await expect.poll(() => listRequests).toBe(1);
+    else expect(listRequests).toBe(0);
+    await expect(page.getByRole('button', { name: /Deepest word today/ })).toHaveCount(0);
+  });
+}
 
 test("the prompt stays out of the way: typing hides it, and Not today is remembered", async ({ page }) => {
   await open(page, '/zen/');

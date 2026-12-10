@@ -31,6 +31,7 @@ const RIPPLE_LIFE = 2.2;
 
 /** What a ripple looks like: 0 tints it with the accent, 1 the second accent, 2 pale light. */
 export type RippleTint = 0 | 1 | 2;
+export type RippleEffect = 0 | 1 | 2 | 3; // word, moon, snow, ink
 
 interface Ripple {
   x: number;
@@ -40,6 +41,7 @@ interface Ripple {
   tint: RippleTint;
   speed: number;
   seed: number;
+  effect: RippleEffect;
 }
 const PALETTE_KEYS = ['base', 'accent', 'accent2', 'text'] as const;
 type UniformName = typeof UNIFORMS[number];
@@ -260,10 +262,14 @@ export class AmbientRenderer implements SceneStill {
    * from the top. Ignored while the scene is still: reduced motion and
    * low-power mode get no ripples.
    */
-  ripple(x: number, y: number, strength = 1, tint: RippleTint = 0, speed = 0.5): void {
+  ripple(x: number, y: number, strength = 1, tint: RippleTint = 0, speed = 0.5, effect: RippleEffect = 0): void {
     if (!this.options.motion || this.lost) return;
-    this.ripples.push({ x, y: 1 - y, born: performance.now(), strength, tint, speed, seed: Math.random() });
-    if (this.ripples.length > MAX_RIPPLES) this.ripples.shift();
+    if (this.ripples.length === MAX_RIPPLES) {
+      // A quick burst of typing can replace its own rings without cutting an echo short.
+      const oldestWord = this.ripples.findIndex(r => r.effect === 0);
+      this.ripples.splice(Math.max(0, oldestWord), 1);
+    }
+    this.ripples.push({ x, y: 1 - y, born: performance.now(), strength, tint, speed, seed: Math.random(), effect });
   }
 
   resize(): void {
@@ -479,7 +485,7 @@ export class AmbientRenderer implements SceneStill {
 
   private writeRipples(calm: boolean): void {
     const now = performance.now();
-    if (this.ripples.length) this.ripples = this.ripples.filter(r => (now - r.born) / 1000 < RIPPLE_LIFE);
+    if (this.ripples.length) this.ripples = this.ripples.filter(r => (now - r.born) / 1000 < (r.effect === 0 ? RIPPLE_LIFE : 1));
     this.rippleData.fill(0);
     this.rippleMeta.fill(0);
     if (calm) return;
@@ -492,6 +498,7 @@ export class AmbientRenderer implements SceneStill {
       this.rippleMeta[o] = r.tint;
       this.rippleMeta[o + 1] = r.speed;
       this.rippleMeta[o + 2] = r.seed;
+      this.rippleMeta[o + 3] = r.effect;
     });
   }
 

@@ -5,6 +5,15 @@ import { AmbientRenderer, resolveColor, type AmbientPalette } from '../lib/ambie
 import { THEME_INDEX } from '../lib/ambient/shader';
 import type { ThemeName } from '../utils/storage';
 import { feel, onFeel, type FeelDetail } from '../utils/feel';
+import { motionAllowed } from '../utils/motion';
+
+const NATIVE_ECHO = {
+  Aurora: 'light',
+  Ocean: 'water',
+  Forest: 'growth',
+  Ember: 'heat',
+  Sakura: 'growth',
+} as const;
 
 // The living background. A WebGL2 canvas that draws the current theme's
 // scene; the CSS gradient on .theme-layer underneath is what paints before
@@ -39,8 +48,17 @@ function readPalette(theme: ThemeName): AmbientPalette {
 const sceneBudget = () => ({ fps: 60, scale: window.innerWidth < 720 ? 0.45 : 0.5 });
 
 /** How the scene answers each moment (see src/utils/feel.ts). */
-function answer(renderer: AmbientRenderer, { kind, x, y }: FeelDetail): void {
+function answer(renderer: AmbientRenderer, { kind, x, y, echo }: FeelDetail, theme: ThemeName): void {
   switch (kind) {
+    case 'echo':
+      if (!echo || !motionAllowed()) break;
+      if (theme === 'Washi' || theme === 'Clay') renderer.ripple(x, y, 1.25, 0, 0.25, 3);
+      else if ((theme === 'Void' || theme === 'Cosmic') && echo.kind === 'moon') renderer.ripple(x, y, 1, 2, 0.3, 1);
+      else if (theme === 'Glacier' && echo.kind === 'frost') renderer.ripple(x, y, 1, 2, 0.24, 2);
+      else if (theme in NATIVE_ECHO && NATIVE_ECHO[theme as keyof typeof NATIVE_ECHO] === echo.kind) {
+        renderer.ripple(x, y, 1.25, 1, 0.34);
+      } else renderer.ripple(x, y, 1, 0, 0.42);
+      break;
     case 'word':
       renderer.ripple(x, y, 1, 0, 0.42);
       break;
@@ -85,6 +103,10 @@ const AmbientLayer: React.FC = () => {
   const theme = settings.theme;
   const motion = !reducedMotion && !settings.performanceMode;
 
+  const onSceneFeel = useEffectEvent((renderer: AmbientRenderer, detail: FeelDetail) => {
+    answer(renderer, detail, theme);
+  });
+
   const connect = useEffectEvent(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -112,7 +134,7 @@ const AmbientLayer: React.FC = () => {
     const onVisibility = () => {
       if (document.hidden) renderer.stop(); else renderer.start();
     };
-    const offFeel = onFeel((detail) => answer(renderer, detail));
+    const offFeel = onFeel((detail) => onSceneFeel(renderer, detail));
     const onPress = (e: PointerEvent) => {
       if (e.button !== 0 || !isOpenScene(e.target)) return;
       feel('poke', e.clientX / window.innerWidth, e.clientY / window.innerHeight);

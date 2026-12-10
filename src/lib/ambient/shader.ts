@@ -38,7 +38,7 @@ uniform vec3 uText;
 // Up to four ripples, the scene answering what the person just did (see
 // src/utils/feel.ts). Each: x, y (0..1, y up), age in seconds, strength (0 =
 // unused). The meta slot holds the tint (0 accent, 1 second accent, 2 pale
-// light), how fast the ring spreads, and a random seed for the ripple's motes.
+// light), ring speed, a seed for the motes, and the echo effect (0 for a word).
 uniform vec4 uRipple[4];
 uniform vec4 uRippleMeta[4];
 
@@ -471,6 +471,33 @@ void main() {
     float dist = length(d);
     float age = r.z;
     float seed = uRippleMeta[i].z;
+    float effect = uRippleMeta[i].w;
+    float echoFade = effect > 0.0 ? 1.0 - smoothstep(0.35, 1.0, age) : 0.0;
+    if (effect == 1.0) {
+      if (dist < 0.15) {
+        vec2 moon = d - vec2(0.052, 0.085) * (1.0 - exp(-age * 4.0));
+        float disk = 1.0 - smoothstep(0.019, 0.022, length(moon));
+        float cut = smoothstep(0.018, 0.022, length(moon - vec2(0.009, 0.007)));
+        float halo = exp(-dot(moon, moon) * 410.0);
+        glow += mix(uAccent, uText, 0.7) * echoFade * (0.52 * disk * cut + 0.15 * halo);
+      }
+      continue;
+    }
+    if (effect == 2.0) {
+      if (dist < 0.18) {
+        float flakes = 0.0;
+        for (int k = 0; k < 7; k++) {
+          float fk = float(k);
+          vec2 at = vec2((fk - 3.0) * 0.026, 0.06 + 0.023 * cos(fk * 2.3 + seed));
+          at *= min(1.0, age * 3.8);
+          at += vec2(sin(age * 3.0 + fk) * 0.007, -age * age * 0.105);
+          vec2 q = d - at;
+          flakes += exp(-dot(q, q) * (26000.0 + fk * 1900.0));
+        }
+        glow += mix(uAccent2, uText, 0.7) * min(1.0, flakes) * echoFade * 0.75 * smoothstep(0.0, 0.12, age);
+      }
+      continue;
+    }
     float radius = age * uRippleMeta[i].y;
     float width = 0.014 + age * 0.045;
     if (uTheme == 4) {
@@ -492,11 +519,12 @@ void main() {
 
     if (paper) {
       // A blot that spreads into the fibres and gathers at its edge as it dries.
-      float reach = 0.035 + 0.075 * (1.0 - exp(-age * 2.6)) * min(r.w, 1.6);
-      float edge = dist + (vnoise(d * 40.0 + seed * 17.0) - 0.5) * 0.028;
+      bool inkEcho = effect == 3.0;
+      float reach = 0.035 + (inkEcho ? 0.085 : 0.075) * (1.0 - exp(-age * 2.6)) * min(r.w, 1.6);
+      float edge = dist + (vnoise(d * 40.0 + seed * 17.0) - 0.5) * (inkEcho ? 0.04 : 0.028);
       float blot = 1.0 - smoothstep(reach * 0.45, reach, edge);
       float tide = (edge - reach * 0.9) / 0.009;
-      ink += r.w * (blot * 0.22 + exp(-tide * tide) * 0.2 + ring * 0.08) * exp(-age * 1.5);
+      ink += r.w * (blot * 0.22 + exp(-tide * tide) * 0.2 + ring * 0.08) * (inkEcho ? echoFade : exp(-age * 1.5));
       continue;
     }
 

@@ -73,6 +73,7 @@ const HelpSheetBody = React.memo(({ open, onClose }: HelpSheetBodyProps) => {
                 </li>
               ))}
             </ul>
+            {group.title === 'Zen mode' && <p className="sheet-meta">Some words do something.</p>}
           </section>
         ))}
         <p className="sheet-meta" style={{ marginTop: '1rem' }}>On a Mac, Cmd works in place of Ctrl for drafts, progress, and sound.</p>

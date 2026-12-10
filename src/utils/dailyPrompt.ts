@@ -12,6 +12,7 @@
 // feature. These are kept self-contained so the two can be merged later.
 
 import { DAILY_PROMPTS, type DailyPrompt } from '../data/prompts';
+import type { DeepestWord } from './deepestWord';
 
 export const DAILY_STORAGE_KEY = 'zt.daily';
 
@@ -31,6 +32,7 @@ export interface DailyPromptRecord {
   draftId?: string;
   /** When the words first reached PROMPT_GOAL_WORDS (epoch ms). */
   doneAt?: number;
+  deepest?: DeepestWord | undefined;
   /** The person set the prompt aside for the rest of the day. */
   dismissed?: boolean;
 }
@@ -100,6 +102,15 @@ function isRecord(value: unknown): value is DailyPromptRecord {
 export function readDailyPromptRecord(dateKey: string): DailyPromptRecord | null {
   const entry = readStore()[dateKey]?.prompt;
   return isRecord(entry) ? entry : null;
+}
+
+export function deepestWordsByDraft(): Map<string, DeepestWord> {
+  const words = new Map<string, DeepestWord>();
+  for (const day of Object.values(readStore())) {
+    const prompt = day?.prompt;
+    if (prompt?.draftId && prompt.deepest) words.set(prompt.draftId, prompt.deepest);
+  }
+  return words;
 }
 
 /**
