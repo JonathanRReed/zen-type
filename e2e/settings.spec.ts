@@ -75,10 +75,11 @@ test('backup downloads a file that restores', async ({ page }) => {
 test('theme choice persists and repaints the ambient scene', async ({ page }) => {
   await open(page, '/zen/');
   await page.getByRole('button', { name: /theme, toggle theme/ }).click();
-  await page.getByRole('menu', { name: 'Color themes' }).getByRole('button', { name: 'Cosmic' }).click();
-  await expect(page.locator('html')).toHaveClass(/theme-cosmic/);
+  await page.getByRole('menu', { name: 'Color themes' }).getByRole('button', { name: 'Clay' }).click();
+  await expect(page.locator('html')).toHaveClass(/theme-clay/);
   await page.reload();
-  await expect(page.locator('html')).toHaveClass(/theme-cosmic/);
+  await expect(page.locator('html')).toHaveClass(/theme-clay/);
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#f2eee5');
   const canvas = page.locator('canvas.ambient-layer');
   await expect(canvas).toHaveCount(1);
   // SwiftShader gives headless Chromium a working WebGL2; the class means a

@@ -1,4 +1,4 @@
-// The ambient scene behind every page: one fragment shader, nine themes.
+// The ambient scene behind every page: one fragment shader, ten themes.
 // Everything is procedural (value noise, fbm, hashed particle grids), so the
 // whole scene is a few kilobytes and needs no textures.
 
@@ -12,6 +12,7 @@ export const THEME_INDEX = {
   Ember: 6,
   Sakura: 7,
   Washi: 8,
+  Clay: 9,
 } as const;
 
 export const VERT = `#version 300 es
@@ -376,7 +377,7 @@ vec3 sceneSakura(vec2 p, vec2 uv, float t, vec2 par) {
   return col;
 }
 
-// The one light scene: paper, two ranges of hills in diluted ink, a red sun.
+// Paper, two ranges of hills in diluted ink, and a red sun.
 vec3 sceneWashi(vec2 p, vec2 uv, float t, vec2 par) {
   float aspect = uRes.x / uRes.y;
   // Paper: long fibres lying two ways, and a slow mottle.
@@ -410,6 +411,40 @@ vec3 sceneWashi(vec2 p, vec2 uv, float t, vec2 par) {
   // A few motes of dust in the light.
   col = mix(col, uText, particles(p + par * 0.3, 7.0, t, 1.0, 0.012, 0.1, 0.022, 0.22) * 0.09);
   return col;
+}
+
+vec3 sceneClay(vec2 p, float t, vec2 par) {
+  float aspect = uRes.x / uRes.y;
+  vec2 q = p + par * 0.12;
+  float paper = 0.55 * vnoise(rot(q, 0.45) * vec2(245.0, 105.0))
+    + 0.45 * vnoise(q * 320.0 + 17.0);
+  vec3 col = mix(uBase, vec3(1.0, 0.986, 0.958), smoothstep(-0.48, 0.44, q.y) * 0.65);
+  col += (paper - 0.5) * 0.018;
+
+  // A soft rectangle of window light with one shadow from the sash.
+  vec2 drift = vec2(sin(t * 0.045), cos(t * 0.033)) * 0.055;
+  vec2 pane = rot(q - vec2(aspect * 0.21, 0.19) - drift, 0.39);
+  vec2 edge = abs(pane) / vec2(0.46 + aspect * 0.1, 0.35);
+  float light = (1.0 - smoothstep(0.59, 1.09, edge.x))
+    * (1.0 - smoothstep(0.59, 1.16, edge.y));
+  float sash = 1.0 - smoothstep(0.009, 0.066, abs(pane.x + 0.15));
+  light *= 1.0 - sash * 0.43;
+  col = mix(col, vec3(1.0, 0.943, 0.792), light * 0.53);
+  col = mix(col, uAccent2, smoothstep(0.08, 0.64, -q.x + 0.13 - q.y * 0.3) * 0.048);
+
+  // A low, elliptical wheel. The irregular grooves turn with the clay.
+  vec2 wheel = (q - vec2(aspect * 0.22, -0.51)) * vec2(1.0, 2.65);
+  float radius = length(wheel);
+  float wetClay = 1.0 - smoothstep(0.08, 0.52, radius);
+  vec2 turned = rot(wheel, t * 0.033);
+  float groove = radius * 86.0 + vnoise(turned * 9.0) * 2.4;
+  float ridges = smoothstep(0.2, 0.97, cos(groove));
+  float rim = 1.0 - smoothstep(0.004, 0.022, abs(radius - 0.48));
+  col = mix(col, uAccent, wetClay * (0.085 + 0.13 * ridges) + rim * 0.085);
+  col = mix(col, vec3(1.0, 0.964, 0.878), wetClay * smoothstep(0.35, 1.0, -sin(groove)) * 0.22);
+
+  float dust = particles(q - drift * 0.4, 17.0, t * 0.44, 1.0, 0.04, 0.15, 0.027, 0.2);
+  return mix(col, uAccent, light * dust * 0.32);
 }
 
 void main() {
@@ -453,10 +488,11 @@ void main() {
   else if (uTheme == 5) col = sceneForest(p, uv, t, par);
   else if (uTheme == 6) col = sceneEmber(p, uv, t, par);
   else if (uTheme == 7) col = sceneSakura(p, uv, t, par);
+  else if (uTheme == 9) col = sceneClay(p, t, par);
   else col = sceneWashi(p, uv, t, par);
 
   vec2 cp = (uCursor - 0.5) * vec2(uRes.x / uRes.y, 1.0);
-  if (uTheme == 8) {
+  if (uTheme == 8 || uTheme == 9) {
     // Paper takes light differently: the cursor lifts it a little and the
     // edges age, but nothing is added on top.
     col = mix(col, vec3(1.0), 0.06 * exp(-5.0 * length(p - cp)));

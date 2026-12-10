@@ -16,6 +16,7 @@ export const THEMES: ReadonlyArray<{ name: ThemeName; note: string; swatch: [str
   { name: 'Ember', note: 'Low fire', swatch: ['#3d1810', '#f6c177'] },
   { name: 'Sakura', note: 'Petals at dusk', swatch: ['#2a1b30', '#ea9a97'] },
   { name: 'Washi', note: 'Ink on paper', swatch: ['#efe9dc', '#2b2a33'] },
+  { name: 'Clay', note: 'Afternoon in the studio', swatch: ['#f2eee5', '#c4643f'] },
 ];
 
 const themeClass = (theme: ThemeName) => `theme-${theme.toLowerCase()}`;

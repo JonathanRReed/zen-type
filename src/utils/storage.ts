@@ -137,9 +137,9 @@ export const DEFAULT_STATS_BAR_METRICS: Readonly<Record<'zen' | 'quote', StatsBa
 
 const ALLOWED_STATS_BAR_METRICS: readonly StatsBarMetricKey[] = ['time', 'words', 'wpm', 'accuracy', 'streak'];
 
-export type ThemeName = 'Void' | 'Forest' | 'Ocean' | 'Cosmic' | 'Ember' | 'Sakura' | 'Aurora' | 'Glacier' | 'Washi';
+export type ThemeName = 'Void' | 'Forest' | 'Ocean' | 'Cosmic' | 'Ember' | 'Sakura' | 'Aurora' | 'Glacier' | 'Washi' | 'Clay';
 /** Every theme, in picker order. */
-export const THEME_NAMES: readonly ThemeName[] = ['Void', 'Cosmic', 'Aurora', 'Ocean', 'Glacier', 'Forest', 'Ember', 'Sakura', 'Washi'];
+export const THEME_NAMES: readonly ThemeName[] = ['Void', 'Cosmic', 'Aurora', 'Ocean', 'Glacier', 'Forest', 'Ember', 'Sakura', 'Washi', 'Clay'];
 /** The colour at the top of each scene, for the browser's own chrome on phones. */
 export const THEME_COLORS: Readonly<Record<ThemeName, string>> = {
   Void: '#17132c',
@@ -151,6 +151,7 @@ export const THEME_COLORS: Readonly<Record<ThemeName, string>> = {
   Ember: '#2a120c',
   Sakura: '#2a1b30',
   Washi: '#f3eee2',
+  Clay: '#f2eee5',
 };
 
 type CaretStyle = 'line' | 'block' | 'underline' | 'glow';

@@ -10,7 +10,7 @@ Zen Typer is built and maintained by Jonathan R. Reed. It is meant for typing pr
 - Zen Mode: free-flow typing where each finished word drifts up the canvas. Everything typed is saved as a draft that can be reopened, copied, or exported as Markdown. An optional timer of 3, 5, or 10 minutes ends with a summary.
 - Progress: a calendar of practice days, the current streak, best WPM, average accuracy, and the last 500 sessions.
 - Sound, off by default: six synthesized keyboard switch profiles and four ambient beds (rain, wind, fire, drone), generated with Web Audio at runtime. No audio files are downloaded.
-- Themes: Void, Cosmic, Aurora, Ocean, Glacier, Forest, Ember, and Sakura, built on the Rosé Pine palette, and Washi, a light theme (ink on paper). Each has a WebGL2 ambient scene that freezes under reduced motion.
+- The eight dark themes use the Rosé Pine palette: Void, Cosmic, Aurora, Ocean, Glacier, Forest, Ember, and Sakura. The two light themes are Washi and Clay. Each theme has a WebGL2 scene that freezes under reduced motion.
 - Type: the passage is set in Newsreader; the typing font can be changed to Literata, Hanken Grotesk, Atkinson Hyperlegible, JetBrains Mono, or the system font. All fonts are served from the site itself.
 - Backups: one JSON file exports settings, stats, history, and drafts; the same file restores them on another device. Stats can be reset and all data deleted from settings.
 - Phones: Quote Mode works with on-screen keyboards and composed input.
