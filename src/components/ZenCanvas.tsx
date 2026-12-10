@@ -11,8 +11,8 @@ import {
 import { useSettings } from '../hooks/useSettings';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { useKeyboardInset } from '../hooks/useKeyboardInset';
-// The draft store brings the IndexedDB library with it. Nothing needs it
-// until the first word is written, so it loads then instead of with the page.
+import type { Draft } from '../lib/draftStore';
+// Load IndexedDB separately from the typing surface.
 const draftStore = () => import('../lib/draftStore');
 import { audio } from '../utils/audio';
 import { publishLiveStats, resetLiveStats } from '../utils/liveStats';
@@ -31,7 +31,7 @@ import {
 import { markTyping, clearTyping } from '../utils/focusMode';
 import { IconClose } from './icons';
 import { isStrayTypingKey } from '../utils/strayKey';
-import { dropLastGrapheme } from '../utils/graphemes';
+import { takeBackCommit, type ZenCommit } from '../utils/zenTranscript';
 
 // Zen mode: every committed word becomes a token that rises and fades on a
 // 2D canvas. The ambient scene behind it is the AmbientLayer's job; this file
@@ -50,6 +50,9 @@ interface Token {
   swayPhase: number;
   maxLifetime: number;
   birth: number;
+  weight: number;
+  opacity: number;
+  returning?: { at: number; x: number; y: number };
 }
 
 interface Burst {
@@ -81,6 +84,31 @@ const tokenSize = (width: number): number => (width < 640 ? 19 : 23);
 
 /** Word counts in one sitting that get a passing note. */
 const ZEN_MILESTONES = [50, 100, 250, 500, 1000, 2000, 5000];
+const RECENT_DRAFT_MS = 12 * 60 * 60 * 1000;
+const DRAFT_WAIT_MS = 3500;
+const SAVED_BEAT_MS = 450;
+const TAKE_BACK_MS = 150;
+
+function paragraphBreak(body: string): string {
+  return body.endsWith('\n\n') ? '' : body.endsWith('\n') ? '\n' : '\n\n';
+}
+
+async function withDraftTimeout<T>(work: Promise<T>): Promise<T> {
+  let timer: number | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => reject(new Error('Draft storage timed out')), DRAFT_WAIT_MS);
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+interface WordCommit extends ZenCommit {
+  tokenId: number;
+  goalDoneAt: number;
+}
 
 /** Today's prompt as this sitting found it. */
 interface DailyPromptState {
@@ -106,7 +134,7 @@ interface PromptGoal {
   index: number;
   draftId: string;
   words: number;
-  done: boolean;
+  doneAt: number;
 }
 
 interface ZenCanvasProps {
@@ -143,14 +171,24 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
   const frameTimesRef = useRef<number[]>([]);
 
   const transcriptRef = useRef('');
+  const composingRef = useRef(false);
+  const lastCommitRef = useRef<WordCommit | null>(null);
+  const continueParagraphRef = useRef(false);
   const activeDraftIdRef = useRef<string | null>(null);
   const draftInitPromiseRef = useRef<Promise<void> | null>(null);
   const draftDirtyRef = useRef(false);
+  const draftWriteRef = useRef<{ id: string; saved: Promise<void> } | null>(null);
   const draftSaveTimerRef = useRef<number | null>(null);
+  const returnDecidedRef = useRef(false);
+  const [returnDraft, setReturnDraft] = useState<Draft | null | undefined>(undefined);
+  const [finishState, setFinishState] = useState<'saving' | 'saved' | null>(null);
+  const finishInFlightRef = useRef(false);
+  const finishBeatRef = useRef<number | null>(null);
 
   const [flowSecondsLeft, setFlowSecondsLeft] = useState<number | null>(null);
   const [flowCompleted, setFlowCompleted] = useState(false);
   const [flowSummary, setFlowSummary] = useState<{ words: number; minutes: number; wpm: number } | null>(null);
+  const flowIntervalRef = useRef<number | null>(null);
   const flowMinutes = settings.timedFlowMinutes ?? 0;
   // A quiet note when the session passes a round number of words, or the
   // prompt of the day reaches its goal.
@@ -164,6 +202,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
   const [goalDone, setGoalDone] = useState(false);
   const [goalJustDone, setGoalJustDone] = useState(false);
   const [started, setStarted] = useState(false);
+  const [hasCommitted, setHasCommitted] = useState(false);
   const [announcement, setAnnouncement] = useState('');
 
   useEffect(() => { settingsRef.current = settings; }, [settings]);
@@ -200,30 +239,43 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
 
   const flagDraftFailure = useCallback((err: unknown) => {
     console.error('[zen] draft write failed', err);
-    setStorageWarning('This browser refused to save your draft. Copy anything you want to keep.');
+    setStorageWarning(current => current ?? 'This browser refused to save your draft. Copy anything you want to keep.');
   }, []);
 
   const saveDraft = useCallback(() => {
+    if (draftSaveTimerRef.current !== null) window.clearTimeout(draftSaveTimerRef.current);
+    draftSaveTimerRef.current = null;
     const id = activeDraftIdRef.current;
-    if (!id || !draftDirtyRef.current) return;
-    draftStore()
-      .then(store => store.updateDraftBody(id, transcriptRef.current))
-      .then(() => { draftDirtyRef.current = false; })
-      .catch(flagDraftFailure);
+    if (!id) return;
+    if (!draftDirtyRef.current) return draftWriteRef.current?.id === id ? draftWriteRef.current.saved : undefined;
+
+    const body = transcriptRef.current;
+    draftDirtyRef.current = false;
+    // Capture both values at flush time. IndexedDB orders the writes, and
+    // an older completion cannot clear the dirty flag for newer typing.
+    const saved = withDraftTimeout(draftStore().then(store => store.updateDraftBody(id, body)));
+    const write = { id, saved };
+    draftWriteRef.current = write;
+    void saved.catch(err => {
+      if (draftWriteRef.current !== write || activeDraftIdRef.current !== id) return;
+      draftDirtyRef.current = true;
+      flagDraftFailure(err);
+    });
+    return saved;
   }, [flagDraftFailure]);
 
   const ensureDraftInitialized = useCallback(() => {
     if (activeDraftIdRef.current || draftInitPromiseRef.current) return;
     const title = `Zen session, ${new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
-    draftInitPromiseRef.current = draftStore()
-      .then(async (store) => {
-        const draft = await store.createDraft(title);
+    const create = draftStore().then(async store => ({ store, draft: await store.createDraft(title, 'zen') }));
+    draftInitPromiseRef.current = withDraftTimeout(create)
+      .then(({ store, draft }) => {
+        if (activeDraftIdRef.current || !transcriptRef.current) return;
         activeDraftIdRef.current = draft.id;
         store.setActiveDraftId(draft.id);
       })
       .catch((err) => {
         flagDraftFailure(err);
-        activeDraftIdRef.current = null;
       })
       .finally(() => {
         draftInitPromiseRef.current = null;
@@ -244,13 +296,25 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     scheduleDraftSave();
   }, [scheduleDraftSave]);
 
+  const decideReturn = useCallback(() => {
+    returnDecidedRef.current = true;
+    setReturnDraft(null);
+  }, []);
+
   useEffect(() => {
     const handleDraftChange = (e: Event) => {
       const detail = (e as CustomEvent).detail as { id: string | null };
       // Our own freshly created draft announces itself too. Its body is
       // empty, and loading it here would wipe the first word just typed.
-      if (detail.id && detail.id === activeDraftIdRef.current) return;
+      if (detail.id === activeDraftIdRef.current) return;
+      decideReturn();
+      saveDraft();
+      lastCommitRef.current = null;
+      continueParagraphRef.current = false;
       activeDraftIdRef.current = detail.id;
+      draftDirtyRef.current = false;
+      transcriptRef.current = '';
+      setHasCommitted(false);
       // Another draft took the line, so the words no longer go to the prompt.
       if (goalRef.current && goalRef.current.draftId !== detail.id) {
         goalRef.current = null;
@@ -258,73 +322,114 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       }
       if (detail.id) {
         const id = detail.id;
-        draftStore().then(store => store.getDraft(id)).then(draft => { if (draft) transcriptRef.current = draft.body; }).catch(() => {});
-      } else {
-        transcriptRef.current = '';
+        draftStore().then(store => store.getDraft(id)).then(draft => {
+          if (draft && activeDraftIdRef.current === id && !draftDirtyRef.current) {
+            transcriptRef.current = draft.body;
+            setHasCommitted(!!draft.body);
+          }
+        }).catch(flagDraftFailure);
       }
     };
     window.addEventListener('activeDraftChanged', handleDraftChange as EventListener);
     return () => {
       window.removeEventListener('activeDraftChanged', handleDraftChange as EventListener);
-      if (draftSaveTimerRef.current !== null) window.clearTimeout(draftSaveTimerRef.current);
       saveDraft();
     };
-  }, [saveDraft]);
+  }, [decideReturn, flagDraftFailure, saveDraft]);
 
-  /**
-   * Point the line at today's prompt draft: reopen the one from earlier today
-   * if there is one, or start it. Anything typed while the draft loads is
-   * kept and goes into it.
-   */
+  const attachDraft = useCallback((draft: Draft, setActive: (id: string) => void) => {
+    const typedMeanwhile = transcriptRef.current;
+    // Delay inserting a paragraph until the first new commit. If a prompt
+    // was still loading when it arrived, move the undo boundary with it.
+    const prefix = draft.body && typedMeanwhile ? paragraphBreak(draft.body) : '';
+    transcriptRef.current = draft.body + prefix + typedMeanwhile;
+    setHasCommitted(!!transcriptRef.current);
+    continueParagraphRef.current = !!draft.body && !typedMeanwhile;
+    const last = lastCommitRef.current;
+    if (last && draft.body) {
+      lastCommitRef.current = last.start === 0
+        ? { ...last, start: draft.body.length, prefix }
+        : { ...last, start: draft.body.length + prefix.length + last.start };
+    }
+    activeDraftIdRef.current = draft.id;
+    setActive(draft.id);
+  }, []);
+
+  const restorePrompt = useCallback((prompt: DailyPromptState, draftId: string) => {
+    const words = countWords(transcriptRef.current);
+    const doneAt = prompt.record?.doneAt || (words >= PROMPT_GOAL_WORDS ? Date.now() : 0);
+    goalRef.current = { dateKey: prompt.dateKey, index: prompt.index, draftId, words, doneAt };
+    const patch = { index: prompt.index, draftId, words, dismissed: false, ...(doneAt ? { doneAt } : {}) };
+    const record = writeDailyPromptRecord(prompt.dateKey, prompt, patch);
+    setDaily({ ...prompt, record: record ?? patch });
+    setGoalWords(words);
+    setGoalDone(!!doneAt);
+  }, []);
+
   const attachPrompt = useCallback((prompt: DailyPromptState) => {
     if (draftInitPromiseRef.current) return;
+    decideReturn();
     const resumeId = prompt.record?.draftId;
-    draftInitPromiseRef.current = draftStore()
-      .then(async (store) => {
-        let draft = resumeId ? await store.getDraft(resumeId) : undefined;
-        if (!draft) draft = await store.createDraft(promptDraftTitle(prompt.text));
-        const typedMeanwhile = transcriptRef.current;
-        const earlier = draft.body.replace(/\s+$/, '');
-        // A new sitting starts a new paragraph under what was there.
-        transcriptRef.current = (earlier ? `${earlier}\n\n` : '') + typedMeanwhile;
-        activeDraftIdRef.current = draft.id;
-        store.setActiveDraftId(draft.id);
-        const words = countWords(transcriptRef.current);
-        const done = words >= PROMPT_GOAL_WORDS || !!prompt.record?.doneAt;
-        goalRef.current = { dateKey: prompt.dateKey, index: prompt.index, draftId: draft.id, words, done };
-        const record = writeDailyPromptRecord(prompt.dateKey, prompt, {
-          draftId: draft.id,
-          words,
-          dismissed: false,
-          ...(done && !prompt.record?.doneAt ? { doneAt: Date.now() } : {}),
-        });
-        setDaily(d => ({ ...d, record: record ?? { index: prompt.index, words, draftId: draft.id } }));
-        setGoalWords(words);
-        setGoalDone(done);
-        if (typedMeanwhile) draftDirtyRef.current = true;
+    const load = draftStore().then(async store => {
+      const draft = resumeId ? await store.getDraft(resumeId) : undefined;
+      return { store, draft: draft ?? await store.createDraft(promptDraftTitle(prompt.text)) };
+    });
+    draftInitPromiseRef.current = withDraftTimeout(load)
+      .then(({ store, draft }) => {
+        if (activeDraftIdRef.current) return;
+        attachDraft(draft, store.setActiveDraftId);
+        restorePrompt(prompt, draft.id);
       })
       .catch(flagDraftFailure)
       .finally(() => {
         draftInitPromiseRef.current = null;
         if (activeDraftIdRef.current && draftDirtyRef.current) saveDraft();
       });
-  }, [flagDraftFailure, saveDraft]);
+  }, [attachDraft, decideReturn, flagDraftFailure, restorePrompt, saveDraft]);
 
-  // Chose the prompt earlier today: pick it up where it was left.
   useEffect(() => {
-    const { record } = daily;
-    if (record?.draftId && !record.dismissed) attachPrompt(daily);
-    // Once, on arrival. Later changes come from the person's own choices.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let alive = true;
+    const { record } = readTodaysPrompt();
+    const lookup = draftStore().then(async store => {
+      if (record?.draftId && !record.dismissed) {
+        const draft = await store.getDraft(record.draftId);
+        if (draft) return draft;
+      }
+      return store.findRecentZenDraft(Date.now() - RECENT_DRAFT_MS);
+    });
+    void withDraftTimeout(lookup).then(draft => {
+      if (alive && !returnDecidedRef.current) setReturnDraft(draft ?? null);
+    }, () => {
+      if (alive && !returnDecidedRef.current) setReturnDraft(null);
+    });
+    return () => { alive = false; };
   }, []);
+
+  const startBlank = useCallback(() => {
+    decideReturn();
+    inputRef.current?.focus();
+  }, [decideReturn]);
+
+  const continueDraft = useCallback(() => {
+    if (!returnDraft || returnDecidedRef.current) return;
+    const draft = returnDraft;
+    startBlank();
+    draftInitPromiseRef.current = draftStore().then(store => {
+      if (activeDraftIdRef.current) return;
+      attachDraft(draft, store.setActiveDraftId);
+      if (draft.id === daily.record?.draftId) restorePrompt(daily, draft.id);
+    }).catch(flagDraftFailure).finally(() => {
+      draftInitPromiseRef.current = null;
+      if (draftDirtyRef.current) saveDraft();
+    });
+  }, [attachDraft, daily, flagDraftFailure, restorePrompt, returnDraft, saveDraft, startBlank]);
 
   // Said once, after the page has settled, so it is not lost in the load.
   useEffect(() => {
-    if (daily.record?.dismissed) return;
+    if (returnDraft !== null || started || daily.record?.dismissed || daily.record?.draftId) return;
     const timer = window.setTimeout(() => setAnnouncement(`Today's prompt: ${daily.text}`), 900);
     return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [daily, returnDraft, started]);
 
   // Left open past midnight: offer the new day's prompt next time the tab is seen.
   useEffect(() => {
@@ -351,22 +456,20 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       setGoalDone(false);
       // Save what went to the prompt, then let new words start a fresh
       // draft, as they would without one.
-      if (draftSaveTimerRef.current !== null) window.clearTimeout(draftSaveTimerRef.current);
+      saveDraft();
       const id = activeDraftIdRef.current;
-      const body = transcriptRef.current;
-      const dirty = draftDirtyRef.current;
+      lastCommitRef.current = null;
+      continueParagraphRef.current = false;
       activeDraftIdRef.current = null;
       transcriptRef.current = '';
       draftDirtyRef.current = false;
-      draftStore()
-        .then(async (store) => {
-          if (id && dirty) await store.updateDraftBody(id, body);
-          store.setActiveDraftId(null);
-        })
-        .catch(flagDraftFailure);
+      setHasCommitted(false);
+      void draftStore().then(store => {
+        if (activeDraftIdRef.current === null && store.getActiveDraftId() === id) store.setActiveDraftId(null);
+      }).catch(flagDraftFailure);
     }
     inputRef.current?.focus();
-  }, [daily, flagDraftFailure]);
+  }, [daily, flagDraftFailure, saveDraft]);
 
   /** Bring a set-aside prompt back: offered again, or reopened if it was begun. */
   const reopenPrompt = useCallback(() => {
@@ -381,7 +484,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
   const flushSession = useCallback(() => {
     const s = statsRef.current;
     const words = s.words - s.recordedWords;
-    const chars = s.chars - s.recordedChars;
+    const chars = Math.max(0, s.chars - s.recordedChars);
     if (words <= 0 || !s.startedAt) return;
     const startedAt = new Date(s.recordedAt || s.startedAt);
     const endedAt = new Date();
@@ -459,6 +562,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
         setFlowSecondsLeft(remaining);
       }
     }, 250);
+    flowIntervalRef.current = interval;
     return () => window.clearInterval(interval);
   }, [flowMinutes, flushSession]);
   /* eslint-enable react-hooks/set-state-in-effect */
@@ -517,10 +621,22 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     return rect ? rect.top - 14 : sizeRef.current.height - 200;
   }, []);
 
-  const spawnToken = useCallback((text: string) => {
+  const ensureAnimating = useCallback(() => {
+    if (frameRef.current === null && !document.hidden) {
+      lastFrameMsRef.current = 0;
+      frameRef.current = requestAnimationFrame((t) => animateRef.current?.(t));
+    }
+  }, []);
+
+  const spawnToken = useCallback((id: number, word: string, delimiter: string) => {
     const { width } = sizeRef.current;
     const s = settingsRef.current;
     const reduced = rmRef.current;
+    const sentence = delimiter === '.' || delimiter === '!' || delimiter === '?';
+    const comma = delimiter === ',';
+    const paragraph = delimiter === '\n';
+    const text = sentence || comma ? word + delimiter : word;
+    const weight = sentence ? 1.08 : comma ? 0.94 : 1;
     const baseFade = reduced ? Math.max(1.8, (s.fadeSec ?? 4) * 0.6) : (s.fadeSec ?? 4);
     const lifetime = baseFade + text.length * 0.3;
     const amp = reduced ? 0 : (s.driftAmp ?? 6);
@@ -539,7 +655,11 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
 
     const laneStyle = s.laneStyle ?? 'soft';
     let x = clampX(Math.random() * width);
-    if (laneStyle === 'none') {
+    if (paragraph) {
+      // Align the left edge of the mark with the writing rule.
+      const lineLeft = inputRef.current?.getBoundingClientRect().left ?? pad;
+      x = lineLeft + half;
+    } else if (laneStyle === 'none') {
       for (let tries = 0; tries < 6 && blocked(x); tries++) x = clampX(Math.random() * width);
     } else {
       // Three columns gathered around the writing line rather than spread to
@@ -564,17 +684,19 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     }
 
     tokensRef.current.push({
-      id: tokenIdRef.current++,
+      id,
       text,
       half,
       x,
       y,
-      vy: Math.min(80, Math.max(30, 45 + Math.random() * 35)),
-      swayAmp: amp,
+      vy: reduced ? 0 : (45 + Math.random() * 35) * (sentence ? 0.73 : comma ? 1.12 : 1),
+      swayAmp: paragraph ? 0 : amp,
       swayFreq: 0.6 + Math.random() * 0.6,
       swayPhase: Math.random() * Math.PI * 2,
       maxLifetime: lifetime,
       birth: performance.now(),
+      weight,
+      opacity: reduced ? 1 : 0,
     });
     const cap = s.performanceMode || perfGuardRef.current ? 80 : maxTokens;
     if (tokensRef.current.length > cap) tokensRef.current = tokensRef.current.slice(-cap);
@@ -584,15 +706,22 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
   const commitWord = useCallback((word: string, delimiter: string) => {
     if (!word) return;
     ensureDraftInitialized();
+    const tokenId = tokenIdRef.current++;
+    const prefix = continueParagraphRef.current ? paragraphBreak(transcriptRef.current) : '';
+    continueParagraphRef.current = false;
+    lastCommitRef.current = {
+      tokenId, start: transcriptRef.current.length, word, delimiter, prefix, goalDoneAt: goalRef.current?.doneAt ?? 0,
+    };
     const s = settingsRef.current;
     const density = Math.max(0.5, Math.min(1.5, s.spawnDensity ?? 1.0));
     let landed: { x: number; y: number } | undefined;
     if (density < 1) {
-      if (Math.random() < density) landed = spawnToken(word);
+      if (Math.random() < density) landed = spawnToken(tokenId, word, delimiter);
     } else {
-      landed = spawnToken(word);
-      if (Math.random() < density - 1) spawnToken(word);
+      landed = spawnToken(tokenId, word, delimiter);
+      if (Math.random() < density - 1) spawnToken(tokenId, word, delimiter);
     }
+    ensureAnimating();
     pulseInput();
     // The scene answers where the word lifts off; a full stop answers louder.
     const { width, height } = sizeRef.current;
@@ -600,7 +729,8 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       feel(/[.!?\n]/.test(delimiter) ? 'sentence' : 'word', landed.x / width, landed.y / height);
     }
 
-    transcriptRef.current += word + delimiter;
+    transcriptRef.current += prefix + word + delimiter;
+    setHasCommitted(true);
     const st = statsRef.current;
     if (!st.startedAt) st.startedAt = Date.now();
     st.words += 1;
@@ -608,12 +738,11 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     const goal = goalRef.current;
     let reachedGoal = false;
     if (goal) {
-      goal.words += 1;
-      reachedGoal = !goal.done && goal.words >= PROMPT_GOAL_WORDS;
+      goal.words += countWords(word);
+      reachedGoal = !goal.doneAt && goal.words >= PROMPT_GOAL_WORDS;
       const patch: Partial<DailyPromptRecord> = { words: goal.words };
       if (reachedGoal) {
-        goal.done = true;
-        patch.doneAt = Date.now();
+        goal.doneAt = patch.doneAt = Date.now();
       }
       writeDailyPromptRecord(goal.dateKey, goal, patch);
       setGoalWords(goal.words);
@@ -633,41 +762,171 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     }
 
     markDraftDirty();
-  }, [spawnToken, markDraftDirty, ensureDraftInitialized, pulseInput]);
+  }, [ensureAnimating, ensureDraftInitialized, markDraftDirty, pulseInput, spawnToken]);
 
-  const handleInput = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const newValue = e.target.value;
+  const finishSitting = useCallback(async () => {
+    const line = inputRef.current;
+    if (!line || composingRef.current || finishInFlightRef.current) return;
+    if (!line.value.trim() && !transcriptRef.current) return;
+    finishInFlightRef.current = true;
+    setFinishState('saving');
+    setStorageWarning(null);
+    clearTyping();
+    if (line.value) {
+      commitWord(line.value, '');
+      setInputValue('');
+    } else {
+      ensureDraftInitialized();
+    }
+
+    try {
+      const { store, id } = await withDraftTimeout((async () => {
+        await draftInitPromiseRef.current;
+        const id = activeDraftIdRef.current;
+        if (!id) throw new Error('Draft could not be created');
+        await saveDraft();
+        const store = await draftStore();
+        // The archive resolves this ID on open, after the body has committed.
+        if (id !== activeDraftIdRef.current) throw new Error('Active draft changed while saving');
+        return { store, id };
+      })());
+      if (!inputRef.current) return;
+      store.setActiveDraftId(id);
+      if (store.getActiveDraftId() !== id) throw new Error('Could not select saved draft');
+      flushSession();
+      lastStatsEmitRef.current = Number.NEGATIVE_INFINITY;
+      ensureAnimating();
+      setFinishState('saved');
+      setAnnouncement('Saved');
+      if (flowIntervalRef.current !== null) window.clearInterval(flowIntervalRef.current);
+      setFlowSecondsLeft(null);
+      setFlowCompleted(false);
+      finishBeatRef.current = window.setTimeout(() => {
+        finishBeatRef.current = null;
+        finishInFlightRef.current = false;
+        setFinishState(null);
+        if (id !== activeDraftIdRef.current || store.getActiveDraftId() !== id) return;
+        // The sitting is over. Keep the saved draft selected in the archive.
+        activeDraftIdRef.current = null;
+        transcriptRef.current = '';
+        lastCommitRef.current = null;
+        continueParagraphRef.current = false;
+        statsRef.current = { words: 0, chars: 0, startedAt: 0, recordedWords: 0, recordedChars: 0, recordedAt: 0 };
+        resetLiveStats('zen');
+        tokensRef.current = [];
+        ensureAnimating();
+        goalRef.current = null;
+        setGoalWords(null);
+        setGoalDone(false);
+        setGoalJustDone(false);
+        setHasCommitted(false);
+        setMilestone(null);
+        window.dispatchEvent(new CustomEvent('toggleArchive', { detail: true }));
+      }, SAVED_BEAT_MS);
+    } catch (err) {
+      console.error('[zen] could not finish sitting', err);
+      if (activeDraftIdRef.current) draftDirtyRef.current = true;
+      setStorageWarning('Could not finish saving your draft. Try Done for now again.');
+      setFinishState(null);
+      finishInFlightRef.current = false;
+    }
+  }, [commitWord, ensureAnimating, ensureDraftInitialized, flushSession, saveDraft]);
+
+  useEffect(() => {
+    const finish = () => { void finishSitting(); };
+    window.addEventListener('zenFinishSitting', finish);
+    return () => window.removeEventListener('zenFinishSitting', finish);
+  }, [finishSitting]);
+
+  const editLine = useCallback((newValue: string, composing: boolean) => {
+    if (finishInFlightRef.current) return;
     const { width } = sizeRef.current;
     markTyping();
     if (newValue.length > inputValue.length) {
-      emitBurst(width / 2 + (Math.random() - 0.5) * 120, launchY() + 30);
+      if (!rmRef.current) emitBurst(width / 2 + (Math.random() - 0.5) * 120, launchY() + 30);
       if (!statsRef.current.startedAt) statsRef.current.startedAt = Date.now();
-      if (!started) setStarted(true);
+      if (!started) {
+        decideReturn();
+        setStarted(true);
+      }
     }
     const lastChar = newValue[newValue.length - 1];
-    const isDelimiter = lastChar === ' ' || /[.,!?;:]/.test(lastChar ?? '');
-    if (isDelimiter && newValue.length > 1) {
-      commitWord(newValue.slice(0, -1), lastChar ?? ' ');
+    const isDelimiter = lastChar && (lastChar === ' ' || /[.,!?;:]/.test(lastChar));
+    if (!composing && isDelimiter && newValue.length > 1) {
+      commitWord(newValue.slice(0, -1), lastChar);
       setInputValue('');
     } else {
       setInputValue(newValue);
     }
-  }, [commitWord, emitBurst, inputValue.length, launchY, started]);
+  }, [commitWord, decideReturn, emitBurst, inputValue.length, launchY, started]);
+
+  const takeBackWord = useCallback(() => {
+    const last = lastCommitRef.current;
+    if (!last || composingRef.current || finishInFlightRef.current) return false;
+    const now = performance.now();
+    const perf = settingsRef.current.performanceMode || perfGuardRef.current;
+    const { width, height } = sizeRef.current;
+    const visible = tokensRef.current.some(token => token.id === last.tokenId &&
+      now - token.birth < token.maxLifetime * (perf ? 700 : 1000) &&
+      token.x + token.half > 0 && token.x - token.half < width &&
+      token.y > -tokenSize(width) / 2 && token.y < height);
+    if (!visible) return false;
+    const earlier = takeBackCommit(transcriptRef.current, last);
+    if (earlier === null) return false;
+
+    const rect = inputRef.current?.getBoundingClientRect();
+    if (rmRef.current || !rect) {
+      tokensRef.current = tokensRef.current.filter(token => token.id !== last.tokenId);
+    } else {
+      const returning = { at: now, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      tokensRef.current = tokensRef.current.map(token => token.id === last.tokenId ? { ...token, returning } : token);
+    }
+    lastCommitRef.current = null;
+    transcriptRef.current = earlier;
+    setHasCommitted(!!earlier);
+    continueParagraphRef.current = !!last.prefix;
+    const st = statsRef.current;
+    st.words -= 1;
+    st.chars -= last.word.length;
+    lastStatsEmitRef.current = 0;
+    const undoneWordCount = st.words + 1;
+    setMilestone(current => Math.abs(current?.key ?? 0) === undoneWordCount ? null : current);
+    const goal = goalRef.current;
+    if (goal) {
+      goal.words = countWords(earlier);
+      const doneAt = last.goalDoneAt || (goal.words >= PROMPT_GOAL_WORDS ? goal.doneAt : 0);
+      writeDailyPromptRecord(goal.dateKey, goal, { words: goal.words, ...(goal.doneAt !== doneAt ? { doneAt } : {}) });
+      if (!doneAt) setGoalJustDone(false);
+      goal.doneAt = doneAt;
+      setGoalWords(goal.words);
+      setGoalDone(!!doneAt);
+    }
+    markDraftDirty();
+    setInputValue(last.word);
+    setAnnouncement(`Brought back: ${last.word}`);
+    pulseInput();
+    ensureAnimating();
+    return true;
+  }, [ensureAnimating, markDraftDirty, pulseInput]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (composingRef.current || e.nativeEvent.isComposing) return;
     if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key !== 'Tab' && e.key !== 'Escape') {
       audio.keyDown(e.key, { repeat: e.repeat });
     }
-    if (e.key === 'Enter' && inputValue.length > 0) {
+    if (finishInFlightRef.current) return;
+    const line = e.currentTarget.value;
+    if (e.key === 'Enter' && line) {
       e.preventDefault();
-      commitWord(inputValue, '\n');
+      commitWord(line, '\n');
       setInputValue('');
     }
-    if (e.key === 'Backspace' && inputValue.length === 0 && transcriptRef.current.length > 0) {
-      transcriptRef.current = dropLastGrapheme(transcriptRef.current);
-      markDraftDirty();
+    const undo = (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z';
+    if (!line && (e.key === 'Backspace' || undo)) {
+      e.preventDefault();
+      takeBackWord();
     }
-  }, [inputValue, commitWord, markDraftDirty]);
+  }, [commitWord, takeBackWord]);
 
   const handleKeyUp = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
     audio.keyUp(e.key);
@@ -677,29 +936,30 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
   // say) is written too. Moving focus before the key lands lets the browser
   // type it into the line itself, so the line's own selection, emoji and
   // Backspace all behave as they would there. Only what the line cannot do
-  // by itself is done here: the sound, and Backspace into the transcript.
-  const strayKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
-  useEffect(() => {
-    strayKeyRef.current = (e: KeyboardEvent) => {
-      audio.keyDown(e.key, { repeat: e.repeat });
-      if (e.key === 'Backspace' && inputValue.length === 0) {
-        e.preventDefault();
-        if (transcriptRef.current.length > 0) {
-          transcriptRef.current = dropLastGrapheme(transcriptRef.current);
-          markDraftDirty();
-        }
-      }
-    };
-  }, [inputValue.length, markDraftDirty]);
+  // by itself is done here: the sound, and taking back a drifting word.
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (!isStrayTypingKey(e)) return;
-      inputRef.current?.focus();
-      strayKeyRef.current(e);
+      const line = inputRef.current;
+      if (!line || finishInFlightRef.current || composingRef.current || !isStrayTypingKey(e)) return;
+      line.focus();
+      audio.keyDown(e.key, { repeat: e.repeat });
+      if (e.key === 'Backspace' && !line.value && takeBackWord()) e.preventDefault();
     };
     window.addEventListener('keydown', handler, { capture: true });
     return () => window.removeEventListener('keydown', handler, { capture: true });
-  }, []);
+  }, [takeBackWord]);
+
+  useEffect(() => {
+    const line = inputRef.current;
+    if (!line) return;
+    const beforeInput = (e: InputEvent) => {
+      if (!line.value && !e.isComposing && e.cancelable && e.inputType === 'deleteContentBackward' && takeBackWord()) {
+        e.preventDefault();
+      }
+    };
+    line.addEventListener('beforeinput', beforeInput);
+    return () => line.removeEventListener('beforeinput', beforeInput);
+  }, [takeBackWord]);
 
   const animate = useCallback((nowMs: number) => {
     const canvas = canvasRef.current;
@@ -748,8 +1008,20 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       ctx.restore();
     }
 
-    const kept: Token[] = [];
-    for (const token of tokensRef.current) {
+    const tokens = tokensRef.current;
+    let kept = 0;
+    for (const token of tokens) {
+      if (token.returning) {
+        const t = Math.max(0, (nowMs - token.returning.at) / TAKE_BACK_MS);
+        if (reduced || t >= 1) continue;
+        const ease = t * (2 - t);
+        ctx.globalAlpha = Math.max(0.4, token.opacity) * (1 - t);
+        ctx.fillStyle = palette.text;
+        ctx.fillText(token.text, token.x + (token.returning.x - token.x) * ease, token.y + (token.returning.y - token.y) * ease);
+        ctx.globalAlpha = 1;
+        tokens[kept++] = token;
+        continue;
+      }
       const age = (nowMs - token.birth) / 1000;
       const threshold = perf ? token.maxLifetime * 0.7 : token.maxLifetime;
       if (age >= threshold) continue;
@@ -764,9 +1036,10 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       if (token.y < -50 || token.x < -50 || token.x > width + 50) continue;
 
       let opacity = 1;
-      if (age < 0.32) opacity = 1 - Math.pow(1 - age / 0.32, 2);
+      if (!reduced && age < 0.32) opacity = 1 - Math.pow(1 - age / 0.32, 2);
       else if (progress > 0.6) opacity = Math.pow(1 - (progress - 0.6) / 0.4, 3);
       opacity = Math.max(0, Math.min(1, opacity));
+      token.opacity = opacity;
 
       const entranceT = Math.min(1, age / 0.45);
       let scale = 1;
@@ -780,7 +1053,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       ctx.save();
       ctx.translate(token.x, token.y);
       ctx.rotate(rotation);
-      ctx.scale(scale, scale);
+      ctx.scale(scale * token.weight, scale * token.weight);
       const young = age < 0.6 && !perf;
       if (young) {
         const glow = opacity * (1 - Math.min(1, age / 0.45) * 0.55);
@@ -795,9 +1068,9 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       ctx.fillStyle = palette.text;
       ctx.fillText(token.text, 0, 0);
       ctx.restore();
-      kept.push(token);
+      tokens[kept++] = token;
     }
-    tokensRef.current = kept;
+    tokens.length = kept;
     /* eslint-enable react-hooks/immutability */
 
     // Breathing ring: a slow 4s in, 4s out.
@@ -848,12 +1121,6 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
   }, []);
 
   useEffect(() => { animateRef.current = animate; }, [animate]);
-
-  const ensureAnimating = useCallback(() => {
-    if (frameRef.current === null && !document.hidden) {
-      frameRef.current = requestAnimationFrame((t) => animateRef.current?.(t));
-    }
-  }, []);
 
   useEffect(() => {
     // Wake the loop whenever there is something new to draw.
@@ -921,6 +1188,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     return () => {
       releaseReady();
       if (commitPulseTimerRef.current !== null) window.clearTimeout(commitPulseTimerRef.current);
+      if (finishBeatRef.current !== null) window.clearTimeout(finishBeatRef.current);
     };
   }, []);
 
@@ -929,15 +1197,29 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
 
   const promptAttached = goalWords !== null;
   const promptDismissed = !!daily.record?.dismissed;
-  const showPromptOffer = !promptAttached && !started && !promptDismissed && !daily.record?.draftId;
-  const showPromptReopen = !promptAttached && !started && promptDismissed;
+  const offerPrompt = returnDraft === null && !promptAttached && !started && !finishState;
+  const showPromptOffer = offerPrompt && !promptDismissed && !daily.record?.draftId;
+  const showPromptReopen = offerPrompt && promptDismissed;
   const dailyState = promptAttached ? (goalDone ? 'done' : 'writing') : showPromptOffer ? 'offer' : undefined;
+  const returnWords = returnDraft ? countWords(returnDraft.body) : 0;
+  const returnTitle = returnDraft?.title?.trim() || 'Untitled';
 
   return (
     <div className="zen-stage" style={stageStyle} data-daily={dailyState}>
       <canvas ref={canvasRef} className="zen-canvas" aria-hidden="true" />
 
       <p className="sr-only" aria-live="polite">{announcement}</p>
+
+      {(finishState || hasCommitted || inputValue.trim()) && (
+        <button
+          type="button"
+          className="zen-action zen-finish"
+          aria-disabled={finishState !== null || undefined}
+          onClick={() => window.dispatchEvent(new Event('zenFinishSitting'))}
+        >
+          {finishState === 'saved' ? 'Saved' : finishState === 'saving' ? 'Saving…' : 'Done for now'}
+        </button>
+      )}
 
       {promptAttached && (
         <div className="daily-prompt">
@@ -1034,6 +1316,15 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
         </div>
       )}
 
+      {returnDraft && (
+        <div className="zen-return" role="group" aria-label="Return to a draft">
+          <button type="button" className="zen-action zen-continue" onClick={continueDraft} title={returnTitle}>
+            Continue <span>{returnTitle}</span> ({returnWords.toLocaleString()} {returnWords === 1 ? 'word' : 'words'})
+          </button>
+          <button type="button" className="zen-action" onClick={startBlank}>Start blank</button>
+        </div>
+      )}
+
       {showPromptOffer && (
         <div className="daily-offer" role="group" aria-label="Today's prompt">
           <p className="daily-offer-text">
@@ -1084,7 +1375,13 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
         data-typing={isCommitting ? 'true' : undefined}
         className="zen-line"
         placeholder="Start writing…"
-        onChange={handleInput}
+        readOnly={finishState !== null}
+        onChange={e => editLine(e.currentTarget.value, composingRef.current || (e.nativeEvent as InputEvent).isComposing)}
+        onCompositionStart={() => { composingRef.current = true; }}
+        onCompositionEnd={e => {
+          composingRef.current = false;
+          editLine(e.currentTarget.value, false);
+        }}
         onKeyDown={handleKeyDown}
         onKeyUp={handleKeyUp}
         autoComplete="off"

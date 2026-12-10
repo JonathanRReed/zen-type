@@ -59,6 +59,66 @@
     transition-duration: 0.08s;
   }
 
+  .zen-action {
+    min-height: 44px;
+    padding: 0 0.25rem;
+    border: 0;
+    background: none;
+    color: var(--ink-soft);
+    font-family: var(--ui-font);
+    font-size: 0.875rem;
+    white-space: nowrap;
+    text-decoration: underline;
+    text-decoration-color: var(--ink-ghost);
+    text-underline-offset: 0.28em;
+  }
+
+  .zen-action:hover,
+  .zen-action:focus-visible {
+    color: var(--ink);
+    text-decoration-color: currentColor;
+  }
+
+  .zen-finish {
+    position: absolute;
+    top: calc(3.65rem + env(safe-area-inset-top));
+    right: max(clamp(0.75rem, 2.4vw, 2rem), env(safe-area-inset-right));
+    transition: opacity 0.25s var(--ease-out);
+  }
+
+  .zen-finish[aria-disabled='true'] {
+    color: var(--ink);
+    text-decoration-color: transparent;
+  }
+
+  html[data-typing='on'] .zen-finish:not(:hover):not(:focus-visible) {
+    opacity: 0.45;
+  }
+
+  .zen-return {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--zen-line-bottom) + 3.75rem);
+    display: flex;
+    justify-content: center;
+    gap: clamp(0.6rem, 2.5vw, 1.4rem);
+    width: min(92vw, 38rem);
+    transform: translateX(-50%);
+  }
+
+  .zen-continue {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28em;
+    min-width: 0;
+    color: var(--ink);
+  }
+
+  .zen-continue span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .flow-timer {
     position: absolute;
     top: calc(5rem + env(safe-area-inset-top));
@@ -107,13 +167,27 @@
     font-size: clamp(2.25rem, 1.8rem + 2vw, 3rem);
   }
 
-  html[data-motion='off'] .zen-line {
+  html[data-motion='off'] .zen-line,
+  html[data-motion='off'] .zen-finish {
     transition: none;
   }
 
   @media (max-width: 760px) {
     .zen-stage {
       --zen-line-bottom: calc(7.75rem + env(safe-area-inset-bottom));
+    }
+
+    .zen-return {
+      gap: 0.35rem;
+      width: min(95vw, 38rem);
+    }
+
+    .zen-return .zen-action {
+      font-size: 0.8125rem;
+    }
+
+    .zen-stage:has(.zen-finish):not(:has(.flow-timer)) .daily-prompt {
+      top: calc(6.75rem + env(safe-area-inset-top));
     }
   }
 }
