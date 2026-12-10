@@ -4,19 +4,21 @@ A typing app with the pressure taken out. [Try it](https://zentype.jonathanrreed
 
 ![Quote Mode in the Void theme. A passage from Montaigne's Essays is partly typed over a night sky of violet cloud and stars.](docs/quote-mode.jpg)
 
-Quote Mode tests short passages. Zen Mode lets finished words drift off the screen while your draft stays saved. No account or application backend is required; typed content stays in the browser.
+Quote Mode tests short passages. Zen Mode lets finished words drift off the screen while your draft stays saved. Daily Passage gives everyone the same passage each day. No account or application backend is required; typed content stays in the browser.
 
 Built by [Jonathan R. Reed](https://jonathanrreed.com/).
 
 ## Modes and progress
 
-Quote Mode has 322 passages from 21 writers and a few proverbs, each shown with its book, translator, and year. The clock starts on the first keystroke and stops on the final character. Backspace returns to the earliest uncorrected mistake, and Enter brings the next quote once one is finished. Results show WPM, accuracy, time, and mistakes sorted into wrong keys, early spaces, and missed spaces.
+Quote Mode has 322 passages from 21 writers and a few proverbs, each shown with its book, translator, and year. The clock starts on the first keystroke and stops on the final character. Backspace returns to the earliest uncorrected mistake, and Enter brings the next quote once one is finished. Results show WPM, accuracy, time, mistakes sorted into wrong keys, early spaces, and missed spaces, and the rhythm of the run word by word. Click a word in the rhythm to drill that phrase, race your last run as a ghost, or keep a passage for later.
 
 Filter quotes by length or subject, paste your own passage (line breaks and typographic quotes are converted to what a keyboard can type), set a target pace, or save a PNG of the result. Quote Mode handles on-screen keyboards and composed input.
 
-Zen Mode saves drafts that you can reopen, rename, copy, or export as Markdown. Space and Enter finish a word; Backspace edits the current one. An optional timer of 3, 5, or 10 minutes ends with a summary, and a chime if sound is on. Zen Mode is desktop-first.
+Zen Mode saves drafts that you can reopen, rename, copy, or export as Markdown. Space and Enter finish a word; Backspace edits the current one, or brings back the last word if the line is empty. Each day it offers a writing prompt with a 100-word goal, and reaching it shows the rarest word you used. An optional timer of 3, 5, or 10 minutes ends with a summary, and a chime if sound is on. Zen Mode is desktop-first.
 
-Progress tracks practice days, streaks, best WPM, average accuracy, and the last 500 sessions. Streaks count calendar days, not rolling 24-hour periods.
+Daily Passage (`/daily/`) picks one passage per local date from a fixed rotation, so everyone gets the same one. The writer stays hidden until you finish, and you get three guesses with a clue after each miss. On Thursdays one word is blank and you type your own before the writer's appears. The share text is a two-row rhythm grid and a dated link, with speed left out unless you add it. Past days open from the calendar.
+
+Progress tracks days practiced, best WPM, average accuracy, the writers you have met, kept passages, and the last 500 sessions. The consecutive-day count counts calendar days, not rolling 24-hour periods, and it only appears once it reaches two.
 
 ## Type, sound, themes, and storage
 
@@ -67,7 +69,7 @@ Astro 7 renders static pages; React 19 islands use separate `client:only` roots 
 
 Quote Mode's reducer (`src/utils/typingEngine.ts`) applies each keystroke to the latest state, including key repeats and composed input. The passage is rendered as a few text runs rather than one element per character, and the caret is a single element moved with a transform. Ambient scenes share `src/lib/ambient/shader.ts` and a capped, reduced-resolution renderer in `src/lib/ambient/renderer.ts`.
 
-Styles are plain CSS in `src/styles/`, layered over Tailwind 4: `tokens.css` (fonts, palette, the ink scale), `themes.css`, `app.css` (the typing stage and dialogs), `controls.css` (native selects, switches, and sliders, restyled), `zen.css`, `pages.css`, and `drafts.css`. Every color is a CSS variable, so a theme is a block of variables plus a scene in the shader.
+Styles are plain CSS in `src/styles/`, layered over Tailwind 4: `tokens.css` (fonts, palette, the ink scale), `themes.css`, `app.css` (the typing stage and dialogs), `controls.css` (native selects, switches, and sliders, restyled), `zen.css`, `pages.css`, `drafts.css`, and the files for newer surfaces such as `daily.css`, `progress.css`, and the `feel-*.css` set. Every color is a CSS variable, so a theme is a block of variables plus a scene in the shader.
 
 Components, hooks, layouts, pages, and styles live in their matching `src/` directories. `src/layouts/AppLayout.astro` is the shell for the three app routes and `PageLayout.astro` is the reading pages. `src/lib/` also holds the Dexie draft store; `src/utils/` holds quotes, audio, backup, sharing, and statistics helpers. Browser tests are in `e2e/`.
 
@@ -83,4 +85,4 @@ Suggest additions through the [contact page](https://zentype.jonathanrreed.com/c
 
 ## License
 
-[MIT](LICENSE). Palette by [Rosé Pine](https://rosepinetheme.com/). Fonts are under the SIL Open Font License; their notices are in `src/assets/fonts/licenses/`.
+[MIT](LICENSE). Palette by [Rosé Pine](https://rosepinetheme.com/). Fonts are under the SIL Open Font License; their notices are in `src/assets/fonts/licenses/`. The word list in `public/word-lists/` is derived from [wordfreq](https://github.com/rspeer/wordfreq) by Robyn Speer under CC BY-SA 4.0; see its `NOTICE.txt`.

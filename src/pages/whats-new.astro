@@ -9,7 +9,7 @@ const pageUrl = `${siteUrl}/whats-new/`;
 	title="What's new in Zen Typer"
 	seo={{
 		title: "Zen Typer Release Notes",
-		description: "Release notes for Zen Typer. 1.1 is a redesign around the passage itself, with real typefaces, custom text, a smoother caret, and a paper theme. 1.0 brought living backgrounds, keyboard sounds, and 322 sourced quotes.",
+		description: "Release notes for Zen Typer. 1.2 makes the page answer back and adds the Daily Passage and a prompt of the day. 1.1 is a redesign around the passage itself, with real typefaces, custom text, a smoother caret, and a paper theme. 1.0 brought living backgrounds, keyboard sounds, and 322 sourced quotes.",
 		canonical: pageUrl,
 		keywords: ["Zen Typer changelog", "Zen Typer release notes", "typing app update"],
 		breadcrumbItems: [
@@ -21,6 +21,83 @@ const pageUrl = `${siteUrl}/whats-new/`;
 	<p slot="lede" class="prose-lede">
 		Everything here still runs entirely in your browser: no account, no server, nothing uploaded.
 	</p>
+
+	<section class="prose-release" id="v1-2">
+		<header>
+			<p class="prose-meta"><time datetime="2026-12">December 2026</time></p>
+			<h2>Zen Typer 1.2</h2>
+		</header>
+		<p>
+			This release is about the page answering back. Gabe Newell once put it this way: if you shoot a wall in a
+			game and nothing happens, it feels like the wall is ignoring you. So now when you type, the page notices.
+			There are also two things to come back for each day, and neither one keeps a streak to make you feel bad
+			about a day off.
+		</p>
+
+		<section>
+			<h3>The scene answers</h3>
+			<p>
+				Each word you finish sends a ripple through the background, and every theme answers in its own material.
+				Ocean rings twice in foam, Ember throws sparks, Sakura drops a few petals, and the paper themes take a blot of
+				ink. A finished passage glows once, and with sound on it rings a small bell. A wrong key gives the caret a
+				little nudge, while a long clean run warms it to gold.
+			</p>
+		</section>
+
+		<section>
+			<h3>Daily Passage</h3>
+			<p>
+				One passage a day, the same for everyone, with the writer hidden until you finish. You get three guesses at
+				who wrote it, and each wrong guess gives you a clue. On Thursdays one word is missing, so you type the word
+				you think belongs there and then see what the writer actually chose. The share card shows the rhythm of your
+				run as two rows of bars, and it never gives away the writer or the text. Past days stay open from the
+				calendar.
+			</p>
+		</section>
+
+		<section>
+			<h3>A prompt of the day</h3>
+			<p>
+				Zen mode offers a short writing prompt each day. If you take it, a thin line fills toward 100 words, and
+				when you get there Zen shows you the rarest word you wrote. There are also 25 words that make the
+				scene react when you type them. They aren't listed anywhere, so you find them by writing.
+			</p>
+		</section>
+
+		<section>
+			<h3>Quote mode</h3>
+			<p>
+				The result now shows the rhythm of your run, word by word, with your slowest word named. Click any word in
+				it to practice just that phrase. You can type the passage again, race your last run as a ghost, or keep a
+				passage you liked so it shows up in Progress.
+			</p>
+		</section>
+
+		<section>
+			<h3>Zen mode</h3>
+			<p>
+				Backspace on an empty line brings back the word that just floated away. Done for now saves what you wrote
+				and opens it as a draft, and the next time you come back Zen asks whether to continue it or start blank.
+				Full stops drift slowly and commas drift quickly, so the page moves a bit like the sentence you wrote.
+			</p>
+		</section>
+
+		<section>
+			<h3>Clay</h3>
+			<p>A tenth theme and the second light one: ivory paper in afternoon window light, terracotta ink, and a potter's wheel turning slowly near the bottom of the page.</p>
+		</section>
+
+		<section>
+			<h3>Smaller things</h3>
+			<ul>
+				<li>Progress leads with how many days you have practiced, lists the writers you have met, and marks the days you played the daily games.</li>
+				<li>Buttons, keycaps, and menu rows press when you press them, and the keycaps in the footer go down when the real key does.</li>
+				<li>Resetting your stats or deleting a draft gives you a few seconds to undo it, instead of a box asking if you are sure.</li>
+				<li>Settings remembers which tab you were on.</li>
+				<li>The reading pages are set more like a small book, and the 404 page has a line you can type to get home.</li>
+			</ul>
+		</section>
+	</section>
 
 	<section class="prose-release" id="v1-1">
 		<header>
