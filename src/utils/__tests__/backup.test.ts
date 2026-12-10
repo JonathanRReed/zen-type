@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { buildBackup, parseBackup, restoreBackup, clearAllLocalData } from '../backup';
+import { DAILY_STORAGE_KEY, readDaily } from '../daily';
 import { updateSettings, recordSession, getHistory, getSettings, getStats, __resetStoragePersistenceStateForTests, STORAGE_KEYS } from '../storage';
 import { createDraft, updateDraftBody, getAllDrafts, clearDrafts, getDraft } from '../../lib/draftStore';
 
@@ -34,6 +35,16 @@ describe('backup', () => {
     expect(getStats().bestWpm).toBe(55);
     const restored = await getDraft(draft.id);
     expect(restored?.body).toBe('Three pages of nothing much.');
+  });
+
+  it('restores daily results and preserves prompt data already in the browser', async () => {
+    const key = '2026-12-10';
+    const passage = { id: 'lao-tzu-08', wpm: 72, accuracy: 98, seconds: 12, guess: 'right', rhythm: [56, 76], practice: 2 };
+    localStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify({ [key]: { passage, prompt: 'old prompt' } }));
+    const backup = parseBackup(JSON.stringify(await buildBackup()));
+    localStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify({ [key]: { prompt: 'current prompt' } }));
+    await restoreBackup(backup);
+    expect(readDaily()[key]).toEqual({ passage, prompt: 'current prompt' });
   });
 
   it('merges rather than duplicates on a second restore', async () => {

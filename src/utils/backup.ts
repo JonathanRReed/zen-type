@@ -28,6 +28,8 @@ import {
   type DraftPrefs,
 } from '../lib/draftStore';
 
+import { DAILY_STORAGE_KEY, parseDailyLog, readDaily, type DailyLog } from './daily';
+
 const BACKUP_VERSION = 1;
 
 export interface Backup {
@@ -40,6 +42,7 @@ export interface Backup {
   hints: Hints;
   drafts: Draft[];
   draftPrefs: DraftPrefs;
+  daily?: DailyLog;
 }
 
 export interface RestoreSummary {
@@ -59,6 +62,7 @@ export async function buildBackup(): Promise<Backup> {
     hints: getHints(),
     drafts: await exportDrafts(),
     draftPrefs: getDraftPrefs(),
+    daily: readDaily(),
   };
 }
 
@@ -109,6 +113,7 @@ export function parseBackup(text: string): Backup {
     history,
     hints: isRecord(data.hints) ? (data.hints as Hints) : {},
     drafts,
+    ...(isRecord(data.daily) ? { daily: parseDailyLog(data.daily) } : {}),
     draftPrefs: isRecord(data.draftPrefs) ? ({ ...getDraftPrefs(), ...(data.draftPrefs as Partial<DraftPrefs>) }) : getDraftPrefs(),
   };
 }
@@ -127,6 +132,13 @@ export async function restoreBackup(backup: Backup): Promise<RestoreSummary> {
 
   setJSON(STORAGE_KEYS.STATS, backup.stats);
   setJSON(STORAGE_KEYS.HINTS, { ...getHints(), ...backup.hints });
+  if (backup.daily) {
+    const daily = readDaily();
+    for (const [key, entry] of Object.entries(backup.daily)) {
+      daily[key] = { ...entry, ...daily[key] };
+    }
+    setJSON(DAILY_STORAGE_KEY, daily);
+  }
   saveSettings(backup.settings);
   saveDraftPrefs(backup.draftPrefs);
   const drafts = await importDrafts(backup.drafts);

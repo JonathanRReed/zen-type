@@ -11,20 +11,22 @@ import {
   markHint,
   getStoragePersistenceErrorEvent,
   type StorageFailureDetail,
+  type SessionSummary,
 } from '../utils/storage';
 import { useSettings } from '../hooks/useSettings';
 import { markInteractiveReady } from '../utils/interactiveReady';
 import { computeTextMetrics } from '../lib/textMetrics';
 import { useGlidingCaret } from '../hooks/useGlidingCaret';
-import { loadQuotes, pickQuote, getFallbackQuotes, splitSource, type Quote } from '../utils/quotes';
+import { loadQuotes, pickQuote, getFallbackQuotes, type Quote } from '../utils/quotes';
 import QuoteResult, { type QuoteCompletion } from './QuoteResult';
 import CustomTextDialog from './CustomTextDialog';
+import PassageCredit from './PassageCredit';
 import { audio } from '../utils/audio';
 import { publishLiveStats, resetLiveStats } from '../utils/liveStats';
 import { downloadShareCard } from '../utils/shareCard';
 import { markTyping, clearTyping } from '../utils/focusMode';
 import { INITIAL_TYPING, typingReducer, typedRuns, describeMistakes, type TypingAction } from '../utils/typingEngine';
-import { analyzeRhythm, ghostCursorAt, recentQuoteAverage, type TimedKey } from '../utils/rhythm';
+import { analyzeRhythm, ghostCursorAt, recentQuoteAverage, type Rhythm, type TimedKey } from '../utils/rhythm';
 import { isStrayTypingKey } from '../utils/strayKey';
 import { feel, feelAt } from '../utils/feel';
 
@@ -39,6 +41,13 @@ interface QuoteTyperProps {
   author?: string;
   source?: string;
   quoteId?: string;
+  daily?: {
+    label: React.ReactNode;
+    practice: boolean;
+    canGuess: boolean;
+    onStart: () => void;
+    onFinish: (summary: SessionSummary, rhythm: Rhythm) => void;
+  };
 }
 
 interface ActiveQuote {
@@ -55,7 +64,7 @@ const isTouchDevice = (): boolean =>
 const sizeFor = (length: number): 'display' | 'long' | 'longer' =>
   length > 420 ? 'longer' : length > 190 ? 'long' : 'display';
 
-const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId }) => {
+const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId, daily }) => {
   const settings = useSettings();
   const [active, setActive] = useState<ActiveQuote>({
     text: quote,
@@ -98,6 +107,12 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
   const autoAdvanceDelay = Number(settings.autoAdvanceDelayMs ?? 1500);
 
   useEffect(() => { activeRef.current = active; }, [active]);
+
+  const isDaily = !!daily;
+  const onDailyStart = daily?.onStart;
+  useEffect(() => {
+    if (ts.startedAt !== null) onDailyStart?.();
+  }, [onDailyStart, ts.startedAt]);
 
   // Schedule the next character boundary instead of polling between steps.
   useEffect(() => {
@@ -190,6 +205,10 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
   }, [loadNext, nextQuote]);
 
   useEffect(() => {
+    if (isDaily) {
+      window.addEventListener('resetSession', handleReset);
+      return () => window.removeEventListener('resetSession', handleReset);
+    }
     let mounted = true;
     // The first passage came with the page. The rest of the pool is only
     // needed for the next one, so fetch it once the page has settled.
@@ -233,7 +252,7 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
       window.removeEventListener('openCustomText', onOpenCustom);
       window.removeEventListener('resetSession', onReset);
     };
-  }, [loadNext, nextQuote]);
+  }, [isDaily, handleReset, loadNext, nextQuote]);
 
   useEffect(() => {
     const handleStorageError = (e: Event) => {
@@ -308,8 +327,6 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
     const minutes = (end.getTime() - start.getTime()) / 1000 / 60;
     const wpm = minutes > 0 ? Math.round((ts.correct / 5) / minutes) : 0;
     const accuracy = ts.total === 0 ? 100 : Math.round((ts.correct / ts.total) * 100);
-    const stats = getStats();
-    const history = getHistory();
     const rhythm = analyzeRhythm(activeRef.current.text, keysRef.current);
 
     const summary = {
@@ -323,6 +340,14 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
       ...(activeRef.current.id ? { quoteId: activeRef.current.id } : {}),
       errors: { ...ts.counts },
     };
+    if (daily) {
+      feelAt('finish', inputRef.current?.parentElement);
+      daily.onFinish(summary, rhythm);
+      return;
+    }
+
+    const stats = getStats();
+    const history = getHistory();
     try {
       recordSession(summary);
     } catch (e) {
@@ -361,7 +386,7 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
 
     announceProgress(100);
 
-  }, [isComplete, ts.startedAt, ts.endedAt, ts.correct, ts.total, ts.counts, announceProgress]);
+  }, [isComplete, ts.startedAt, ts.endedAt, ts.correct, ts.total, ts.counts, announceProgress, daily]);
 
   const { box: textRef, target: nowRef, caret: caretRef } = useGlidingCaret<HTMLParagraphElement, HTMLSpanElement, HTMLSpanElement>([cursor, activeQuote, isComplete]);
 
@@ -562,12 +587,12 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
   const showTapHint = touchIdle && cursor === 0 && !isComplete;
 
   useEffect(() => {
-    const releaseReady = markInteractiveReady('typing');
+    const releaseReady = isDaily ? undefined : markInteractiveReady('typing');
     return () => {
-      releaseReady();
+      releaseReady?.();
       if (progressTimeoutRef.current !== null) window.clearTimeout(progressTimeoutRef.current);
     };
-  }, []);
+  }, [isDaily]);
 
   const focusInput = () => {
     inputRef.current?.focus();
@@ -578,7 +603,6 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
   const runs = useMemo(() => typedRuns(activeQuote, cursor, errors, scars), [activeQuote, cursor, errors, scars]);
   const paceAhead = pacer && pacer.index > cursor && pacer.index < activeQuote.length ? pacer.index : -1;
   const paceBehind = pacer?.replay && pacer.index < cursor ? pacer.index : -1;
-  const credit = useMemo(() => splitSource(active.source), [active.source]);
 
   const handleAgain = () => {
     if (completion) ghostRef.current = { offsets: completion.rhythm.offsets, seconds: elapsedSec };
@@ -599,7 +623,7 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
     }, signal);
 
   return (
-    <div className={`quote-stage${isComplete ? ' is-complete' : ''}`}>
+    <div className={`quote-stage${daily ? ' daily-stage' : ''}${isComplete ? ' is-complete' : ''}`}>
       <div role="status" aria-live="polite" className="sr-only">
         {progressAnnouncement ?? ''}
       </div>
@@ -625,6 +649,7 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
         onPointerDown={focusInput}
         onClick={focusInput}
       >
+        {daily?.label}
         <input
           ref={inputRef}
           type="text"
@@ -679,13 +704,11 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
           )}
           {!isComplete && <span ref={caretRef} className="passage-caret" aria-hidden="true" />}
         </p>
-        {(active.author || credit.title) && (
-          <p className="passage-credit">
-            {active.author && active.author !== 'Proverb' && <span className="credit-author">{active.author}</span>}
-            {credit.title && <cite>{credit.title}</cite>}
-            {credit.detail && <span className="credit-detail">{credit.detail}</span>}
-          </p>
-        )}
+        <PassageCredit
+          {...(active.author ? { author: active.author } : {})}
+          {...(active.source ? { source: active.source } : {})}
+          concealed={daily && !daily.practice ? (daily.canGuess ? 'Guess the writer when you finish.' : 'The source is revealed when you finish.') : undefined}
+        />
         <div
           className="passage-meter"
           role="progressbar"
