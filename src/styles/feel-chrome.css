@@ -226,6 +226,25 @@
     .first-run-hint button {
       position: relative;
     }
+
+    /* The mark folds to its glyph on a phone, and the switch is a short pill. */
+    .masthead .wordmark {
+      position: relative;
+    }
+
+    .masthead .wordmark::after,
+    .switch::after {
+      content: '';
+      position: absolute;
+    }
+
+    .masthead .wordmark::after {
+      inset: 0 -0.35rem;
+    }
+
+    .switch::after {
+      inset: -0.6rem 0;
+    }
   }
 
   /* ---------- keycaps ----------------------------------------------------- */

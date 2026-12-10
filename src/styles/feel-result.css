@@ -147,8 +147,67 @@
     }
   }
 
+  /* A phone on its side: each figure and its name share a line, so the result
+     and the way to the next quote fit one screen. */
+  @media (max-height: 480px) and (min-width: 600px) {
+    .quote-stage > .result {
+      margin-top: 0.75rem;
+      padding-top: 0.9rem;
+    }
+
+    .result .result-figures:not(.result-figures-sm) > div {
+      flex-direction: row-reverse;
+      align-items: baseline;
+      gap: 0.5rem;
+    }
+
+    .result .result-figures:not(.result-figures-sm) dt {
+      margin: 0;
+    }
+
+    .result .result-figures:not(.result-figures-sm) dd {
+      font-size: 2.25rem;
+    }
+
+    .result .result-rhythm {
+      margin-top: 0.4rem;
+    }
+
+    .result .result-rhythm svg {
+      height: 2rem;
+    }
+
+    .result .result-note {
+      margin-top: 0.4rem;
+    }
+
+    .result .result-actions {
+      margin-top: 0.75rem;
+      row-gap: 0;
+    }
+  }
+
   .result-save {
-    min-width: 8rem;
+    min-width: 7.25rem;
+    justify-content: flex-start;
+  }
+
+  /* The quieter row is words alone, so the words sit on the column's edge and
+     the buttons' padding hangs outside it. */
+  .result-more {
+    width: calc(100% + 0.65rem);
+    margin-inline-start: -0.65rem;
+  }
+
+  .result-actions .result-more .btn,
+  .result-actions .result-more .result-daily-link {
+    margin-inline: 0;
+    padding-inline: 0.65rem;
+    font-size: 0.875rem;
+  }
+
+  .result-more .result-daily-link {
+    border-radius: 0.7rem;
   }
 
   .result-save[aria-disabled='true'] {
@@ -156,7 +215,7 @@
   }
 
   @media (max-width: 460px) {
-    .result-actions .btn:not(.btn-primary) {
+    .result-action-row:not(.result-more) .btn:not(.btn-primary) {
       padding-inline: 0.55rem;
     }
   }

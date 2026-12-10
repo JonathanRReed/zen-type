@@ -41,11 +41,11 @@ const GROUPS: ReadonlyArray<{ title: string; keys: ReadonlyArray<{ combo: string
 
 const HelpSheetBody = React.memo(({ open, onClose }: HelpSheetBodyProps) => {
   const backdropRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   useModal(backdropRef, onClose, open);
 
   useEffect(() => {
-    if (open) closeRef.current?.focus();
+    if (open) cardRef.current?.focus();
   }, [open]);
 
   if (!open) return null;
@@ -53,10 +53,10 @@ const HelpSheetBody = React.memo(({ open, onClose }: HelpSheetBodyProps) => {
   return (
     <div ref={backdropRef} className="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="help-title">
       <div className="overlay-dismiss" aria-hidden="true" onClick={onClose} />
-      <div className="overlay-card sheet help-sheet">
+      <div ref={cardRef} className="overlay-card sheet help-sheet" tabIndex={-1}>
         <div className="sheet-head">
           <h2 id="help-title" className="sheet-title">Keyboard shortcuts</h2>
-          <button ref={closeRef} type="button" className="sheet-close" onClick={onClose} aria-label="Close shortcuts">
+          <button type="button" className="sheet-close" onClick={onClose} aria-label="Close shortcuts">
             <IconClose />
           </button>
         </div>

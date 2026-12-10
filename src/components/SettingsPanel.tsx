@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useId, useLayoutEffect, useSyncExternalStore } from 'react';
+import React, { useState, useCallback, useEffect, useRef, useId, useLayoutEffect, useSyncExternalStore } from 'react';
 import {
   updateSettings,
   resetAllData,
@@ -7,12 +7,15 @@ import {
   FONT_OPTIONS,
   FONT_LABELS,
   DEFAULT_STATS_BAR_METRICS,
+  getHistory,
+  getKeptPassages,
   type FontOption,
   type Settings,
   type QuoteLength,
   type StatsBarMetricKey,
 } from '../utils/storage';
 import { QUOTE_TAGS } from '../utils/quotes';
+import { exportDrafts } from '../lib/draftStore';
 import { downloadBackup, restoreFromFile, clearAllLocalData, LOCAL_UNDO_MS } from '../utils/backup';
 import { useSettings } from '../hooks/useSettings';
 import { audio } from '../utils/audio';
@@ -616,10 +619,32 @@ const DataTab: React.FC = () => {
   const { action, note, error, undo } = useSyncExternalStore(subscribeData, getDataState, getDataState);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // What a backup would carry, and what deleting would take. Only a restore
+  // changes the draft count while this tab is open, so only that recounts it.
+  const [drafts, setDrafts] = useState<number | null>(null);
+  const sessions = getHistory().length;
+  const kept = getKeptPassages().length;
+
+  const restoring = action === 'restore';
+
+  useEffect(() => {
+    if (restoring) return;
+    let active = true;
+    void exportDrafts().then(
+      list => { if (active) setDrafts(list.length); },
+      () => { if (active) setDrafts(null); },
+    );
+    return () => { active = false; };
+  }, [restoring]);
 
   return (
-    <section className="settings-group">
-      <p className="sheet-lede">A backup includes your settings, session history, and drafts.</p>
+    <section className="settings-group settings-ledger">
+      <p className="sheet-lede">All of this stays in this browser. A backup puts it, your settings included, into one file you keep.</p>
+      <dl className="data-counts">
+        <div><dt>{sessions === 1 ? 'session' : 'sessions'}</dt><dd>{sessions.toLocaleString()}</dd></div>
+        <div><dt>{drafts === 1 ? 'draft' : 'drafts'}</dt><dd>{drafts?.toLocaleString() ?? '–'}</dd></div>
+        <div><dt>{kept === 1 ? 'kept passage' : 'kept passages'}</dt><dd>{kept.toLocaleString()}</dd></div>
+      </dl>
       <div className="settings-data">
         <button
           type="button"
@@ -663,12 +688,20 @@ const DataTab: React.FC = () => {
             }
           }}
         />
-        <button type="button" className="btn btn-outline" disabled={!!action || confirmDelete} onClick={scheduleReset}>
-          {undo ? 'Reset scheduled' : 'Reset stats'}
-        </button>
-        <button type="button" className="btn btn-outline btn-danger" disabled={!!action || confirmDelete} onClick={() => setConfirmDelete(true)}>
-          {action === 'delete' ? 'Deleting…' : 'Delete all data'}
-        </button>
+      </div>
+      <div className="settings-erase">
+        <div>
+          <p id="erase-stats">Clears your history, records and kept passages. Settings and drafts stay.</p>
+          <button type="button" className="btn btn-outline" aria-describedby="erase-stats" disabled={!!action || confirmDelete} onClick={scheduleReset}>
+            {undo ? 'Reset scheduled' : 'Reset stats'}
+          </button>
+        </div>
+        <div>
+          <p id="erase-all">Removes everything above and your settings. It asks first.</p>
+          <button type="button" className="btn btn-outline btn-danger" aria-describedby="erase-all" disabled={!!action || confirmDelete} onClick={() => setConfirmDelete(true)}>
+            {action === 'delete' ? 'Deleting…' : 'Delete all data'}
+          </button>
+        </div>
       </div>
       {confirmDelete && (
         <div className="overlay-delete">
@@ -742,10 +775,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onSettingCha
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) => patch({ [key]: value } as Partial<Settings>);
 
   const onTabKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    // Up and Down as well: on a phone on its side the tabs run down the edge.
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (step === undefined) return;
     e.preventDefault();
     const index = TABS.findIndex(t => t.id === tab);
-    const next = TABS[(index + (e.key === 'ArrowRight' ? 1 : -1) + TABS.length) % TABS.length];
+    const next = TABS[(index + step + TABS.length) % TABS.length];
     if (!next) return;
     selectTab(next.id);
     e.currentTarget.querySelector<HTMLButtonElement>(`[data-tab="${next.id}"]`)?.focus({ preventScroll: true });

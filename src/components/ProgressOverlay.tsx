@@ -245,6 +245,7 @@ const ProgressBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   }, []);
 
   const { daysPracticed, consecutiveDays } = data.calendar;
+  const untouched = daysPracticed === 0 && data.history.length === 0 && data.kept.length === 0;
 
   return (
     <div
@@ -275,77 +276,86 @@ const ProgressBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
           </button>
         </div>
 
-        <div className="progress-overview">
-          <div>
-            <p className="progress-practice">
-              <strong>{daysPracticed.toLocaleString()}</strong> {daysPracticed === 1 ? 'day practiced' : 'days practiced'}
-            </p>
-            {consecutiveDays >= 2 && <p className="progress-consecutive">{consecutiveDays} days in a row</p>}
-          </div>
-          {data.history.length > 0 && (
-            <dl className="progress-totals">
-              <div>
-                <dt>Lifetime words</dt>
-                <dd>{data.stats.totalWords.toLocaleString()}</dd>
-              </div>
-              <div>
-                <dt>Time in history</dt>
-                <dd>{formatDuration(data.totalTime)}</dd>
-              </div>
-            </dl>
-          )}
-        </div>
-
-        {daysPracticed > 0 && <Calendar calendar={data.calendar} />}
-        <WritersShelf writers={data.writers} />
-        <KeptShelf kept={data.kept} />
-
-        {data.history.length > 0 && (
+        {untouched ? (
           <>
-            {!quiet && data.recentQuotes.length >= 2 && (
-              <section className="settings-group" aria-label="Speed">
-                <div className="progress-head">
-                  <h3>Words a minute, last {data.recentQuotes.length} quotes</h3>
-                  <span>
-                    best {data.stats.bestWpm}
-                    {data.avgWpm !== null && <>, average {data.avgWpm}</>}
-                    {data.avgAccuracy !== null && <>, accuracy {data.avgAccuracy}%</>}
-                  </span>
-                </div>
-                <Sparkline values={data.recentQuotes.map(r => r.wpm ?? 0)} best={data.stats.bestWpm} />
-              </section>
-            )}
-
-            {data.zen.length > 0 && (
-              <section className="settings-group" aria-label="Zen sessions">
-                <h3>Zen mode</h3>
-                <p className="sheet-prose">
-                  {data.zen.length} session{data.zen.length === 1 ? '' : 's'}, {data.zen.reduce((a, r) => a + r.words, 0).toLocaleString()} words written,
-                  {' '}{formatDuration(data.zen.reduce((a, r) => a + r.timeSec, 0))} at the page.
+            <p className="sheet-lede">Finish a quote or write something in Zen. Your practice days and the writers you meet show up here.</p>
+            <button type="button" className="btn btn-primary progress-start" onClick={close}>Start typing</button>
+          </>
+        ) : (
+          <>
+            <div className="progress-overview">
+              <div>
+                <p className="progress-practice">
+                  <strong>{daysPracticed.toLocaleString()}</strong> {daysPracticed === 1 ? 'day practiced' : 'days practiced'}
                 </p>
-              </section>
+                {consecutiveDays >= 2 && <p className="progress-consecutive">{consecutiveDays} days in a row</p>}
+              </div>
+              {data.history.length > 0 && (
+                <dl className="progress-totals">
+                  <div>
+                    <dt>Lifetime words</dt>
+                    <dd>{data.stats.totalWords.toLocaleString()}</dd>
+                  </div>
+                  <div>
+                    <dt>Time in history</dt>
+                    <dd>{formatDuration(data.totalTime)}</dd>
+                  </div>
+                </dl>
+              )}
+            </div>
+
+            {daysPracticed > 0 && <Calendar calendar={data.calendar} />}
+            <WritersShelf writers={data.writers} />
+            <KeptShelf kept={data.kept} />
+
+            {data.history.length > 0 && (
+              <>
+                {!quiet && data.recentQuotes.length >= 2 && (
+                  <section className="settings-group" aria-label="Speed">
+                    <div className="progress-head">
+                      <h3>Words a minute, last {data.recentQuotes.length} quotes</h3>
+                      <span>
+                        best {data.stats.bestWpm}
+                        {data.avgWpm !== null && <>, average {data.avgWpm}</>}
+                        {data.avgAccuracy !== null && <>, accuracy {data.avgAccuracy}%</>}
+                      </span>
+                    </div>
+                    <Sparkline values={data.recentQuotes.map(r => r.wpm ?? 0)} best={data.stats.bestWpm} />
+                  </section>
+                )}
+
+                {data.zen.length > 0 && (
+                  <section className="settings-group" aria-label="Zen sessions">
+                    <h3>Zen mode</h3>
+                    <p className="sheet-prose">
+                      {data.zen.length} session{data.zen.length === 1 ? '' : 's'}, {data.zen.reduce((a, r) => a + r.words, 0).toLocaleString()} words written,
+                      {' '}{formatDuration(data.zen.reduce((a, r) => a + r.timeSec, 0))} at the page.
+                    </p>
+                  </section>
+                )}
+
+                <section className="settings-group" aria-label="Recent sessions">
+                  <h3>Recent</h3>
+                  <ul className="progress-recent">
+                    {data.recent.map(r => (
+                      <li key={r.id}>
+                        <span className="progress-recent-day">{relativeDay(r.date)}</span>
+                        <span className="progress-recent-what">{r.mode === 'quote' ? 'Quote' : 'Zen'}, {formatDuration(r.timeSec)}</span>
+                        <span className="progress-recent-score">
+                          {r.mode === 'quote' && !quiet && r.wpm !== undefined
+                            ? `${r.wpm} wpm${r.accuracy !== undefined ? `, ${r.accuracy}%` : ''}`
+                            : `${r.words} words`}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+
+                <p className="sheet-meta progress-limit">
+                  This browser keeps the latest {HISTORY_LIMIT} sessions. You can make a backup in Settings.
+                </p>
+              </>
             )}
-
-            <section className="settings-group" aria-label="Recent sessions">
-              <h3>Recent</h3>
-              <ul className="progress-recent">
-                {data.recent.map(r => (
-                  <li key={r.id}>
-                    <span className="progress-recent-day">{relativeDay(r.date)}</span>
-                    <span className="progress-recent-what">{r.mode === 'quote' ? 'Quote' : 'Zen'}, {formatDuration(r.timeSec)}</span>
-                    <span className="progress-recent-score">
-                      {r.mode === 'quote' && !quiet && r.wpm !== undefined
-                        ? `${r.wpm} wpm${r.accuracy !== undefined ? `, ${r.accuracy}%` : ''}`
-                        : `${r.words} words`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-
-            <p className="sheet-meta progress-limit">
-              This browser keeps the latest {HISTORY_LIMIT} sessions. You can make a backup in Settings.
-            </p>
           </>
         )}
       </div>

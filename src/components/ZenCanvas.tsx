@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { markInteractiveReady } from '../utils/interactiveReady';
 import {
   getSettings,
@@ -1322,7 +1323,8 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
         </div>
       )}
 
-      {flowCompleted && flowSummary && (
+      {/* On the body, because the stage is its own layer below the masthead. */}
+      {flowCompleted && flowSummary && createPortal(
         <div className="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="flow-complete-title">
           <div className="overlay-card sheet">
             <h2 id="flow-complete-title" className="sheet-title">Time is up</h2>
@@ -1376,7 +1378,8 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {returnDraft && (

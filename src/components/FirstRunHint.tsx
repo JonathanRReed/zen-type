@@ -14,7 +14,7 @@ const GREETING_MS = 8_000;
 
 const firstRunText = (mode: 'zen' | 'quote'): string => {
   const touch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
-  if (mode === 'quote') return touch ? 'Tap the quote and type it out.' : 'Just start typing. The clock starts on your first key.';
+  if (mode === 'quote') return touch ? 'The clock waits for your first key.' : 'Just start typing. The clock starts on your first key.';
   return touch ? 'Tap the line below and write.' : 'Just start writing. Each word drifts up when you finish it.';
 };
 

@@ -84,6 +84,27 @@
     resize: vertical;
   }
 
+  /* A phone on its side: Cancel and Start typing must not fall off. */
+  @media (max-height: 520px) {
+    .overlay-card.custom-text-sheet {
+      max-height: calc(100dvh - 1rem);
+      padding-block: 1rem;
+    }
+
+    .custom-text-sheet .sheet-lede {
+      margin-block: 0.35rem 0.75rem;
+    }
+
+    .custom-text-sheet .field-area {
+      min-height: 5rem;
+      height: 30dvh;
+    }
+
+    .custom-text-sheet .sheet-foot {
+      margin-top: 0.75rem;
+    }
+  }
+
   .sheet:has(.overlay-settings-tabs) {
     display: flex;
     flex-direction: column;
@@ -172,6 +193,74 @@
     }
   }
 
+  /* Wide enough for it, the tabs move to the edge and the panel takes the
+     whole height instead of what is left under a head and a tab row. */
+  @media (max-height: 520px) and (min-width: 600px) {
+    .overlay-card.sheet:has(.overlay-settings-tabs) {
+      display: grid;
+      grid-template-columns: 9rem minmax(0, 1fr);
+      grid-template-rows: auto auto minmax(0, 1fr);
+      column-gap: 1.5rem;
+      max-width: 46rem;
+      height: calc(100dvh - 1rem);
+      max-height: calc(100dvh - 1rem);
+      padding-block: 0.5rem;
+    }
+
+    .sheet:has(.overlay-settings-tabs) > .sheet-head {
+      grid-column: 1;
+      grid-row: 1;
+      margin: 0;
+      padding: 0.5rem 0;
+    }
+
+    .sheet:has(.overlay-settings-tabs) > .overlay-settings-tabs {
+      grid-column: 1;
+      grid-row: 2;
+      flex-direction: column;
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+
+    .overlay-settings-tabs .tab {
+      flex: none;
+      text-align: left;
+    }
+
+    .overlay-settings-tabs .tab[aria-selected='true']::after {
+      top: 0.7rem;
+      bottom: 0.7rem;
+      left: 0;
+      right: auto;
+      width: 2px;
+      height: auto;
+    }
+
+    .sheet:has(.overlay-settings-tabs) > .settings-status {
+      grid-column: 1;
+      grid-row: 3;
+    }
+
+    .sheet:has(.overlay-settings-tabs) > #settings-panel {
+      grid-column: 2;
+      grid-row: 1 / -1;
+      padding-block: 0.5rem 1.5rem;
+    }
+
+    .data-counts {
+      margin-block: 0.75rem;
+    }
+
+    .data-counts dd {
+      font-size: 1.75rem;
+    }
+
+    .settings-erase {
+      padding-top: 0.75rem;
+    }
+  }
+
   /* The way to lose everything sits apart and wears its colour. */
   .settings-data .btn-danger {
     border-color: color-mix(in oklab, var(--rp-love) 45%, transparent);
@@ -196,7 +285,7 @@
     .progress-sheet .sheet-close,
     .custom-text-sheet .btn,
     .sheet:has(.overlay-about) .sheet-close,
-    .overlay-about a {
+    .overlay-about nav a {
       min-height: 44px;
     }
 

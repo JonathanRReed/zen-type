@@ -40,8 +40,8 @@ test('Progress is empty at first and fills in after a quote', async ({ page }) =
   await page.keyboard.press('Control+p');
   const dialog = page.getByRole('dialog', { name: 'Progress' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText('0 days practiced')).toBeVisible();
-  await expect(dialog.getByRole('region', { name: 'Kept' })).toContainText('You can keep a passage from the result screen.');
+  await expect(dialog).toContainText('Your practice days and the writers you meet show up here.');
+  await expect(dialog.getByRole('button', { name: 'Start typing' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 
