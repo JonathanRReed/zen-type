@@ -100,6 +100,7 @@
   }
 
   .modes {
+    position: relative;
     display: flex;
     gap: 0.125rem;
   }
@@ -116,22 +117,27 @@
     transition: color 0.2s var(--ease-out);
   }
 
-  .modes a:hover {
-    color: var(--ink);
+  @media (hover: hover) and (pointer: fine) {
+    .modes a:hover {
+      color: var(--ink);
+    }
   }
 
   .modes a[aria-current='page'] {
     color: var(--ink);
   }
 
-  .modes a[aria-current='page']::after {
-    content: '';
+  /* One underline for both tabs. SiteHeader moves it with a transform. */
+  .modes-line {
     position: absolute;
-    left: 0.7rem;
-    right: 0.7rem;
+    left: 0;
     bottom: 0.55rem;
+    width: 1px;
     height: 1px;
     background: var(--theme-accent);
+    transform: scaleX(0);
+    transform-origin: left center;
+    pointer-events: none;
   }
 
   /* Header actions: text where there is room, a glyph where there is not. */
@@ -150,14 +156,16 @@
     transition: color 0.2s var(--ease-out), background-color 0.2s var(--ease-out);
   }
 
-  .act:hover,
   .act[aria-expanded='true'] {
     color: var(--ink);
     background: var(--ink-wash);
   }
 
-  .act:active {
-    transform: translateY(1px);
+  @media (hover: hover) and (pointer: fine) {
+    .act:hover {
+      color: var(--ink);
+      background: var(--ink-wash);
+    }
   }
 
   .act svg {
@@ -213,10 +221,16 @@
     transition: background-color 0.15s var(--ease-out), color 0.15s var(--ease-out);
   }
 
-  .theme-option:hover,
   .theme-option:focus-visible {
     color: var(--ink);
     background: var(--ink-wash);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .theme-option:hover {
+      color: var(--ink);
+      background: var(--ink-wash);
+    }
   }
 
   .theme-option .swatch {
@@ -577,13 +591,11 @@
     transition: color 0.2s var(--ease-out), background-color 0.2s var(--ease-out), border-color 0.2s var(--ease-out);
   }
 
-  .btn:hover {
-    color: var(--ink);
-    background: var(--ink-wash);
-  }
-
-  .btn:active {
-    transform: translateY(1px);
+  @media (hover: hover) and (pointer: fine) {
+    .btn:hover {
+      color: var(--ink);
+      background: var(--ink-wash);
+    }
   }
 
   .btn:disabled {
@@ -598,9 +610,11 @@
     background: var(--ink);
   }
 
-  .btn-primary:hover {
-    color: var(--ink-inverse);
-    background: color-mix(in oklab, var(--ink) 88%, var(--theme-accent));
+  @media (hover: hover) and (pointer: fine) {
+    .btn-primary:hover {
+      color: var(--ink-inverse);
+      background: color-mix(in oklab, var(--ink) 88%, var(--theme-accent));
+    }
   }
 
   .btn-outline {
@@ -608,17 +622,21 @@
     color: var(--ink);
   }
 
-  .btn-outline:hover {
-    border-color: color-mix(in oklab, var(--ink) 42%, transparent);
+  @media (hover: hover) and (pointer: fine) {
+    .btn-outline:hover {
+      border-color: color-mix(in oklab, var(--ink) 42%, transparent);
+    }
   }
 
   .btn-danger {
     color: var(--rp-love);
   }
 
-  .btn-danger:hover {
-    color: var(--rp-love);
-    background: color-mix(in oklab, var(--rp-love) 14%, transparent);
+  @media (hover: hover) and (pointer: fine) {
+    .btn-danger:hover {
+      color: var(--rp-love);
+      background: color-mix(in oklab, var(--rp-love) 14%, transparent);
+    }
   }
 
   .btn-block {
@@ -792,8 +810,10 @@
     transition: color 0.2s var(--ease-out);
   }
 
-  .foot-links a:hover {
-    color: var(--ink);
+  @media (hover: hover) and (pointer: fine) {
+    .foot-links a:hover {
+      color: var(--ink);
+    }
   }
 
   /* ---------- focus mode -------------------------------------------------- */
@@ -891,10 +911,12 @@
     color: var(--ink-faint);
   }
 
-  .first-run-hint button:hover,
-  .notice-close:hover {
-    color: var(--ink);
-    background: var(--ink-wash);
+  @media (hover: hover) and (pointer: fine) {
+    .first-run-hint button:hover,
+    .notice-close:hover {
+      color: var(--ink);
+      background: var(--ink-wash);
+    }
   }
 
   .notice {
@@ -1036,9 +1058,11 @@
     transition: color 0.2s var(--ease-out), background-color 0.2s var(--ease-out);
   }
 
-  .sheet-close:hover {
-    color: var(--ink);
-    background: var(--ink-wash);
+  @media (hover: hover) and (pointer: fine) {
+    .sheet-close:hover {
+      color: var(--ink);
+      background: var(--ink-wash);
+    }
   }
 
   /* ---------- motion ----------------------------------------------------- */
@@ -1174,11 +1198,6 @@
 
     .modes a {
       padding: 0 0.5rem;
-    }
-
-    .modes a[aria-current='page']::after {
-      left: 0.5rem;
-      right: 0.5rem;
     }
 
     .act,

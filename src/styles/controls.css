@@ -67,7 +67,12 @@
     height: 1.25rem;
     border-radius: 50%;
     background: var(--ink);
-    transition: transform 0.2s var(--ease-out);
+    transition: transform 0.24s var(--ease-spring), background-color 0.2s var(--ease-out);
+  }
+
+  /* Widened by a transform, shifted so the edge it rests against stays put. */
+  .switch:active:not(:disabled)::before {
+    transform: translateX(0.125rem) scaleX(1.2);
   }
 
   .switch:checked {
@@ -77,6 +82,10 @@
   .switch:checked::before {
     background: var(--ink-inverse);
     transform: translateX(1.125rem);
+  }
+
+  .switch:checked:active:not(:disabled)::before {
+    transform: translateX(1rem) scaleX(1.2);
   }
 
   /* ---------- range ------------------------------------------------------- */
@@ -118,6 +127,7 @@
     border-radius: 50%;
     background: var(--ink);
     box-shadow: 0 0 0 4px var(--sheet);
+    transition: transform 0.16s var(--ease-spring);
   }
 
   .range::-moz-range-thumb {
@@ -127,6 +137,16 @@
     border-radius: 50%;
     background: var(--ink);
     box-shadow: 0 0 0 4px var(--sheet);
+    transition: transform 0.16s var(--ease-spring);
+  }
+
+  /* The thumb swells while it is held. */
+  .range:active:not(:disabled)::-webkit-slider-thumb {
+    transform: scale(1.3);
+  }
+
+  .range:active:not(:disabled)::-moz-range-thumb {
+    transform: scale(1.3);
   }
 
   /* ---------- chips ------------------------------------------------------- */
@@ -189,12 +209,21 @@
     font-size: 1rem;
     text-align: left;
     color: var(--ink);
-    transition: padding 0.2s var(--ease-out), color 0.2s var(--ease-out);
+    transition: color 0.2s var(--ease-out), background-color 0.2s var(--ease-out);
   }
 
-  .menu-row:hover {
-    padding-left: 0.6rem;
-    color: var(--theme-accent);
+  @media (hover: hover) and (pointer: fine) {
+    .menu-row:hover {
+      color: var(--theme-accent);
+    }
+
+    .menu-row:hover > span {
+      transform: translateX(0.35rem);
+    }
+  }
+
+  .menu-row > span {
+    transition: transform 0.16s var(--ease-out);
   }
 
   .menu-row kbd {
@@ -205,8 +234,10 @@
     color: var(--rp-love);
   }
 
-  .menu-row-danger:hover {
-    color: var(--rp-love);
+  @media (hover: hover) and (pointer: fine) {
+    .menu-row-danger:hover {
+      color: var(--rp-love);
+    }
   }
 
   .menu-toggles {

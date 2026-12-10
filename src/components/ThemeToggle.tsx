@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { getSettings, subscribeSettings, updateSettings, THEME_NAMES, THEME_COLORS, type Settings, type ThemeName } from '../utils/storage';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { IconCheck } from './icons';
+import { motionAllowed } from '../utils/motion';
 
 type ViewTransitionStart = (cb: () => void) => { finished: Promise<void>; ready: Promise<void>; updateCallbackDone: Promise<void> };
 
@@ -44,8 +45,7 @@ const applyTheme = (theme: ThemeName) => {
   if (pendingTheme === null && root.classList.contains(themeClass(theme))) return;
 
   const doc = document as Document & { startViewTransition?: ViewTransitionStart };
-  const reduced = root.getAttribute('data-motion') === 'off';
-  if (doc.startViewTransition && !reduced) {
+  if (doc.startViewTransition && motionAllowed()) {
     root.setAttribute('data-transition-theme', themeClass(theme));
     pendingTheme = theme;
     const transition = doc.startViewTransition(() => applyThemeClass(theme));
@@ -70,16 +70,27 @@ const applyTheme = (theme: ThemeName) => {
   }
 };
 
+/** How long the menu stays after a pointer pick, so the check can be seen to land. */
+const PICK_LINGER_MS = 280;
+
 const ThemeToggle: React.FC = () => {
   const [theme, setTheme] = useState<ThemeName>(() => {
     try { return getSettings().theme; } catch { return 'Void'; }
   });
   const [isOpen, setIsOpen] = useState(false);
+  // The theme just picked with a pointer, while its check settles in.
+  const [picked, setPicked] = useState<ThemeName | null>(null);
+  const lingerRef = useRef<number | undefined>(undefined);
+  const swatchRef = useRef<HTMLElement>(null);
+  const spunFor = useRef(theme);
   useMotionPreference({ syncAttribute: true });
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   // True while this tab's own pick is being written to the settings store.
   const pickingHere = useRef(false);
   const current = THEMES.find(t => t.name === theme) ?? THEMES[0]!;
+  // A menu lingering after a pick is only a picture: closed to keys, pointers
+  // and assistive tech, so the next letter typed reaches the passage.
+  const live = isOpen && picked === null;
 
   const focusToggle = () => {
     wrapperRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
@@ -88,7 +99,7 @@ const ThemeToggle: React.FC = () => {
   // Dismiss on Escape or a click elsewhere, and hand focus back to the
   // toggle so keyboard users are never stranded on an unmounted node.
   useEffect(() => {
-    if (!isOpen) return;
+    if (!live) return;
     const onPointerDown = (e: MouseEvent) => {
       if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) setIsOpen(false);
     };
@@ -115,7 +126,7 @@ const ThemeToggle: React.FC = () => {
       window.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [isOpen]);
+  }, [live]);
 
   useEffect(() => {
     const settings = getSettings();
@@ -145,7 +156,26 @@ const ThemeToggle: React.FC = () => {
     };
   }, []);
 
-  const choose = (next: ThemeName) => {
+  // A new theme turns the header swatch half way round into place.
+  useEffect(() => {
+    if (spunFor.current === theme) return;
+    spunFor.current = theme;
+    if (!motionAllowed()) return;
+    swatchRef.current?.animate?.(
+      [{ transform: 'rotate(-180deg)' }, { transform: 'rotate(0deg)' }],
+      { duration: 380, easing: 'cubic-bezier(0.34, 1.3, 0.64, 1)' },
+    );
+  }, [theme]);
+
+  useEffect(() => () => window.clearTimeout(lingerRef.current), []);
+
+  const setMenu = (open: boolean) => {
+    window.clearTimeout(lingerRef.current);
+    setPicked(null);
+    setIsOpen(open);
+  };
+
+  const choose = (next: ThemeName, byPointer: boolean) => {
     setTheme(next);
     applyTheme(next);
     pickingHere.current = true;
@@ -155,8 +185,16 @@ const ThemeToggle: React.FC = () => {
       pickingHere.current = false;
     }
     window.dispatchEvent(new CustomEvent('themeChanged', { detail: next }));
-    setIsOpen(false);
+    // Focus leaves at once either way. Only the picture of the menu waits, and
+    // only for a pointer: keyboard picks close immediately.
     focusToggle();
+    window.clearTimeout(lingerRef.current);
+    if (byPointer && motionAllowed()) {
+      setPicked(next);
+      lingerRef.current = window.setTimeout(() => setMenu(false), PICK_LINGER_MS);
+    } else {
+      setMenu(false);
+    }
   };
 
   return (
@@ -166,15 +204,15 @@ const ThemeToggle: React.FC = () => {
         className="act act-icon"
         aria-label={`${theme} theme, toggle theme`}
         aria-haspopup="menu"
-        aria-expanded={isOpen}
+        aria-expanded={live}
         title={`Theme: ${theme}`}
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => setMenu(!live)}
       >
-        <i className="swatch" style={{ '--swatch-a': current.swatch[0], '--swatch-b': current.swatch[1] } as React.CSSProperties} />
+        <i ref={swatchRef} className="swatch" style={{ '--swatch-a': current.swatch[0], '--swatch-b': current.swatch[1] } as React.CSSProperties} />
       </button>
 
       {isOpen && (
-        <div className="theme-menu sheet" role="menu" aria-label="Color themes">
+        <div className="theme-menu sheet" role={live ? 'menu' : undefined} aria-label="Color themes" inert={!live}>
           {THEMES.map(t => (
             <button
               key={t.name}
@@ -182,7 +220,8 @@ const ThemeToggle: React.FC = () => {
               className="theme-option"
               aria-label={t.name}
               aria-pressed={theme === t.name}
-              onClick={() => choose(t.name)}
+              data-picked={picked === t.name || undefined}
+              onClick={(e) => choose(t.name, e.detail > 0)}
             >
               <i className="swatch" style={{ '--swatch-a': t.swatch[0], '--swatch-b': t.swatch[1] } as React.CSSProperties} />
               <span className="theme-option-name">{t.name}</span>

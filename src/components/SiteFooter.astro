@@ -1,7 +1,8 @@
 ---
 // The quiet line along the bottom of the app: the three keys worth knowing on
 // the left, the way out to the rest of the site on the right. Plain HTML, so
-// it is there on first paint and costs no script.
+// it is there on first paint. The hints are controls that do what their key
+// does; src/utils/keycaps.ts handles their clicks and moves their keycaps.
 interface Props {
 	mode: "zen" | "quote";
 }
@@ -10,9 +11,21 @@ const { mode } = Astro.props;
 
 <footer class="foot">
 	<ul class="hints" aria-label="Keyboard shortcuts">
-		<li><kbd>Tab</kbd> {mode === "quote" ? "Zen mode" : "Quote mode"}</li>
-		<li><kbd>Esc</kbd> Menu</li>
-		<li><kbd>Ctrl H</kbd> Shortcuts</li>
+		<li>
+			<a class="hint" href={mode === "quote" ? "/zen/" : "/quote/"}>
+				<kbd data-key="Tab">Tab</kbd> {mode === "quote" ? "Zen mode" : "Quote mode"}
+			</a>
+		</li>
+		<li>
+			<button type="button" class="hint" data-opens="togglePause" aria-keyshortcuts="Escape">
+				<kbd data-key="Esc">Esc</kbd> Menu
+			</button>
+		</li>
+		<li>
+			<button type="button" class="hint" data-opens="toggleHelp" aria-keyshortcuts="Control+H">
+				<kbd data-key="Ctrl+H">Ctrl H</kbd> Shortcuts
+			</button>
+		</li>
 	</ul>
 	<nav aria-label="Site" class="foot-links">
 		<a href="/about/">About</a>

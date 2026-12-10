@@ -80,42 +80,42 @@ const PauseMenuBody: React.FC<PauseMenuBodyProps> = ({ mode, open, onClose }) =>
             </div>
 
             <button type="button" className="btn btn-primary btn-block" onClick={onClose}>
-              Resume <kbd aria-hidden="true">Esc</kbd>
+              Resume <kbd aria-hidden="true" data-key="Esc">Esc</kbd>
             </button>
 
             <ul className="menu-rows">
               <li>
-                <button type="button" className="menu-row" onClick={() => setView('settings')}>Settings</button>
+                <button type="button" className="menu-row" onClick={() => setView('settings')}><span>Settings</span></button>
               </li>
               {mode === 'quote' && (
                 <li>
-                  <button type="button" className="menu-row" onClick={() => leaveFor('openCustomText')}>Type your own text</button>
+                  <button type="button" className="menu-row" onClick={() => leaveFor('openCustomText')}><span>Type your own text</span></button>
                 </li>
               )}
               <li>
                 <button type="button" className="menu-row" onClick={() => leaveFor('toggleArchive', true)}>
-                  Notes and drafts <kbd aria-hidden="true">Ctrl D</kbd>
+                  <span>Notes and drafts</span> <kbd aria-hidden="true" data-key="Ctrl+D">Ctrl D</kbd>
                 </button>
               </li>
               <li>
                 <button type="button" className="menu-row" onClick={() => leaveFor('toggleProgress', true)}>
-                  Progress <kbd aria-hidden="true">Ctrl P</kbd>
+                  <span>Progress</span> <kbd aria-hidden="true" data-key="Ctrl+P">Ctrl P</kbd>
                 </button>
               </li>
               <li>
                 <button type="button" className="menu-row" onClick={() => leaveFor('toggleHelp', true)}>
-                  Keyboard shortcuts <kbd aria-hidden="true">Ctrl H</kbd>
+                  <span>Keyboard shortcuts</span> <kbd aria-hidden="true" data-key="Ctrl+H">Ctrl H</kbd>
                 </button>
               </li>
               <li>
-                <button type="button" className="menu-row" onClick={() => setView('about')}>About</button>
+                <button type="button" className="menu-row" onClick={() => setView('about')}><span>About</span></button>
               </li>
               <li>
                 {/* The typing surface, not the menu, owns the session: the
                     canvas records what was typed and reloads, the quote page
                     draws a fresh quote. */}
                 <button type="button" className="menu-row menu-row-danger" onClick={() => leaveFor('resetSession')}>
-                  Reset session
+                  <span>Reset session</span>
                 </button>
               </li>
             </ul>

@@ -26,10 +26,10 @@ const Base: React.FC<IconProps> = ({ children, ...rest }) => (
 /** The Zen Typer mark: four keycaps either side of a caret. */
 export const Mark: React.FC<IconProps> = (props) => (
   <svg viewBox="0 0 32 26" width="26" height="21" aria-hidden="true" focusable="false" {...props}>
-    <rect x="1" y="5" width="11" height="5" rx="1.6" fill="#7a7c9c" />
-    <rect x="20" y="5" width="11" height="5" rx="1.6" fill="#a678e6" />
-    <rect x="1" y="16" width="11" height="5" rx="1.6" fill="#e0527f" />
-    <rect x="20" y="16" width="11" height="5" rx="1.6" fill="#f0b24d" />
+    <rect className="mark-bar" x="1" y="5" width="11" height="5" rx="1.6" fill="#7a7c9c" />
+    <rect className="mark-bar" x="20" y="5" width="11" height="5" rx="1.6" fill="#a678e6" />
+    <rect className="mark-bar" x="1" y="16" width="11" height="5" rx="1.6" fill="#e0527f" />
+    <rect className="mark-bar" x="20" y="16" width="11" height="5" rx="1.6" fill="#f0b24d" />
     <rect x="15.1" y="1" width="1.8" height="24" rx="0.9" fill="currentColor" />
   </svg>
 );
@@ -59,20 +59,23 @@ export const IconPage: React.FC<IconProps> = (props) => (
 export const IconSoundOn: React.FC<IconProps> = (props) => (
   <Base {...props}>
     <path d="M11 5 6.5 9H3.5v6h3L11 19z" />
-    <path d="M15 9.5a3.5 3.5 0 0 1 0 5M17.8 7a7 7 0 0 1 0 10" />
+    <path className="stroke-in" pathLength="1" d="M15 9.5a3.5 3.5 0 0 1 0 5" />
+    <path className="stroke-in stroke-in-2" pathLength="1" d="M17.8 7a7 7 0 0 1 0 10" />
   </Base>
 );
 
 export const IconSoundOff: React.FC<IconProps> = (props) => (
   <Base {...props}>
     <path d="M11 5 6.5 9H3.5v6h3L11 19z" />
-    <path d="m16 9.5 5 5m0-5-5 5" />
+    <path className="stroke-in" pathLength="1" d="m16 9.5 5 5" />
+    <path className="stroke-in stroke-in-2" pathLength="1" d="m21 9.5-5 5" />
   </Base>
 );
 
 export const IconMenu: React.FC<IconProps> = (props) => (
   <Base {...props}>
-    <path d="M4 8h16M4 16h16" />
+    <path className="menu-line-top" d="M4 8h16" />
+    <path className="menu-line-bottom" d="M4 16h16" />
   </Base>
 );
 
