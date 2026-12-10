@@ -18,7 +18,7 @@ function handleKeys(e: KeyboardEvent): void {
   // Tab switches mode only from the typing surface itself, so it never
   // hijacks Tab anywhere else on the page. Shift+Tab is left alone so
   // keyboard users can always step back out to the header.
-  const onTypingSurface = !!active?.hasAttribute?.("data-typing-surface") && !active.closest("[data-daily]");
+  const onTypingSurface = !!active?.hasAttribute?.("data-typing-surface") && !active.closest("main[data-daily]");
   // The typing surface keeps focus while an overlay is open, so without this
   // guard Tab would navigate away from a paused session instead of moving
   // into the menu.
