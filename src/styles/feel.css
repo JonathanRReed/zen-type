@@ -6,6 +6,21 @@
    ========================================================================== */
 
 @layer components {
+  .q-rewind {
+    position: relative;
+  }
+
+  .q-rewind::after {
+    content: '';
+    position: absolute;
+    inset: auto auto -0.16em 0;
+    width: 0.18em;
+    height: 0.16em;
+    border-left: 1px solid var(--ink);
+    border-bottom: 1px solid var(--ink);
+    pointer-events: none;
+  }
+
   /* ---------- flow ------------------------------------------------------- */
 
   /* A long clean run warms the caret and the meter. It cools on the next

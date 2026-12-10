@@ -41,14 +41,105 @@ test('a wrong key is marked, backspace rewinds to it, and the sitting tallies th
   await typeQuote(page, text.slice(0, at));
   await page.keyboard.type(text[at] === 'z' ? 'q' : 'z');
   await expect(page.locator('.passage-text .q-miss')).toHaveCount(1);
+  await expect(page.locator('.q-rewind')).toHaveText(text[at]!);
   await expectProgress(page, at + 1, 1);
   await page.keyboard.type(text.slice(at + 1, at + 3));
   await page.keyboard.press('Backspace');
   await expect(page.locator('.passage-text .q-miss')).toHaveCount(0);
+  await expect(page.locator('.q-rewind')).toHaveCount(0);
   await expectProgress(page, at, 0);
   await typeQuote(page, text.slice(at));
   await expect(page.locator('.result')).toBeVisible();
   await expect(page.locator('.result')).toContainText('1 wrong key.');
+});
+
+test('Type again repeats the passage and Race last run brings back the ghost', async ({ page }) => {
+  await open(page, '/quote/');
+  const text = await finishOneQuote(page);
+  await page.getByRole('button', { name: 'Type again' }).click();
+  expect(await readQuote(page)).toBe(text);
+  await typeQuote(page, text.slice(0, 1));
+  // Leave enough time for a ghost to step ahead if this were a race.
+  await expect(page.locator('.q-pace')).not.toBeAttached();
+  await page.waitForTimeout(450);
+  await expect(page.locator('.q-pace')).not.toBeAttached();
+  await typeQuote(page, text.slice(1));
+  await expect(page.locator('.result-note')).toContainText('your last time on this passage');
+
+  await page.getByRole('button', { name: 'Race last run' }).click();
+  expect(await readQuote(page)).toBe(text);
+  await typeQuote(page, text.slice(0, 4), 0);
+  await expect(page.locator('.q-ghost')).toHaveCount(1);
+  await typeQuote(page, text.slice(4));
+  await expect(page.locator('.result-note')).toContainText('your last run');
+});
+
+test('a phrase drill returns to the same result without changing history or stats', async ({ page }) => {
+  await open(page, '/quote/');
+  const text = await readQuote(page);
+  await typeQuote(page, text[0] === 'z' ? 'q' : 'z');
+  await typeQuote(page, text.slice(1));
+  const result = page.getByRole('region', { name: 'Result' });
+  const point = result.getByRole('button', { name: /Try the phrase around.*missed here/ });
+  await expect(point).toBeVisible();
+  const history = await localJSON(page, 'zt.history');
+  const stats = await localJSON(page, 'zt.stats');
+  expect(history).toHaveLength(1);
+
+  await page.keyboard.press('Tab');
+  await expect(point).toBeFocused();
+  await page.keyboard.press('Enter');
+  const phrase = await readQuote(page);
+  expect(text).toContain(phrase);
+  const wordCount = text.trim().split(/\s+/).length;
+  expect(phrase.split(/\s+/)).toHaveLength(Math.min(wordCount, wordCount <= 5 ? 3 : 5));
+  await expect(result).toBeHidden();
+  await expect(page.getByLabel('Type the phrase shown here')).toBeFocused();
+  await expect(page.locator('.quote-stage > [role="status"]')).toContainText(phrase);
+  await typeQuote(page, phrase);
+  await expect(page.locator('.quote-stage > [role="status"]')).toHaveText('Clean.');
+  await page.keyboard.press('Escape');
+  await expect(result).toBeVisible();
+  await expect(point).toBeFocused();
+  expect(await readQuote(page)).toBe(text);
+  expect(await localJSON(page, 'zt.history')).toEqual(history);
+  expect(await localJSON(page, 'zt.stats')).toEqual(stats);
+
+  await page.keyboard.press('Space');
+  await typeQuote(page, (phrase[0] === 'z' ? 'q' : 'z') + phrase.slice(1));
+  await expect(page.locator('.quote-stage > [role="status"]')).toHaveText('1 slip.');
+  await page.getByRole('button', { name: 'Back to result' }).click();
+  await expect(result).toBeVisible();
+  expect(await localJSON(page, 'zt.history')).toEqual(history);
+});
+
+test('with stats hidden, the passage credit and actions come before optional details', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('zt.settings', JSON.stringify({ showStats: false })));
+  await open(page, '/quote/');
+  await finishOneQuote(page);
+  const result = page.getByRole('region', { name: 'Result' });
+  await expect(page.locator('astro-island .passage-credit')).toBeVisible();
+  await expect(result.getByRole('button', { name: 'Next quote' })).toBeVisible();
+  await expect(result.getByText('Accuracy')).toBeHidden();
+  await result.getByText('Details', { exact: true }).click();
+  await expect(result.getByText('Accuracy')).toBeVisible();
+});
+
+test('Keep saves the passage across reload and can remove it in place', async ({ page }) => {
+  await open(page, '/quote/');
+  const text = await finishOneQuote(page);
+  const id = (await localJSON<Array<{ quoteId: string }>>(page, 'zt.history'))![0]!.quoteId;
+  const result = page.getByRole('region', { name: 'Result' });
+  await result.getByRole('button', { name: 'Keep', exact: true }).click();
+  await expect(result.getByRole('button', { name: 'Kept', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(await localJSON(page, 'zt.kept')).toEqual([id]);
+
+  await open(page, '/quote/');
+  expect(await finishOneQuote(page)).toBe(text);
+  await result.getByRole('button', { name: 'Kept', exact: true }).click();
+  await expect(result.getByRole('button', { name: 'Removed', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  expect(await localJSON(page, 'zt.kept')).toEqual([]);
+  expect(await readQuote(page)).toBe(text);
 });
 
 test('new quote loads a different quote and the target pace marker shows when set', async ({ page }) => {

@@ -154,7 +154,7 @@ describe('QuoteTyper', () => {
     it('replays the last attempt at its recorded pace and compares the time', () => {
       finishQuote();
       act(() => updateSettings({ targetWpm: 60 }));
-      act(() => button('Type again').click());
+      act(() => button('Race last run').click());
       type('C');
       act(() => vi.advanceTimersByTime(400));
       expect(host.querySelector('.q-pace')).toBeNull();
@@ -169,7 +169,7 @@ describe('QuoteTyper', () => {
 
     it('shows the replay marker in already-typed text when the typist is ahead', () => {
       finishQuote();
-      act(() => button('Type again').click());
+      act(() => button('Race last run').click());
       type('C');
       type('o');
       act(() => vi.advanceTimersByTime(100));
@@ -252,7 +252,10 @@ describe('QuoteTyper', () => {
 
     act(() => button('Type again').click());
     finishQuote();
-    expect(host.querySelector('.result-note')?.textContent).not.toContain('first clean');
+    const replay = host.querySelector('.result-note')?.textContent;
+    expect(replay).not.toContain('first clean');
+    expect(replay).not.toContain('recent average');
+    expect(replay).toContain('You matched your last time on this passage.');
   });
 
   describe('the passage text', () => {

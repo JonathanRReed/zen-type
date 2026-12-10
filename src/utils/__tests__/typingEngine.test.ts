@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { INITIAL_TYPING, typingReducer, typedRuns, describeMistakes, type TypingState } from '../typingEngine';
+import { INITIAL_TYPING, typingReducer, typedRuns, describeMistakes, rewindTarget, type TypingState } from '../typingEngine';
 
 const type = (state: TypingState, text: string, quote: string, debounceMs = 0, startTs = 0): TypingState =>
   Array.from(text).reduce((acc, ch, i) => typingReducer(acc, { type: 'type', ch, ts: startTs + i * 100, quote, debounceMs }), state);
@@ -93,6 +93,14 @@ describe('typedRuns', () => {
   it('marks a wrong newest character as a miss', () => {
     const runs = typedRuns(text, 3, new Set([2]));
     expect(runs.at(-1)).toMatchObject({ kind: 'miss', text: 'i' });
+  });
+});
+
+describe('rewindTarget', () => {
+  it('picks the earliest miss before the cursor regardless of insertion order', () => {
+    expect(rewindTarget({ cursor: 7, errors: new Set([8, 6, 2, 4]) })).toBe(2);
+    expect(rewindTarget({ cursor: 2, errors: new Set([2, 8]) })).toBeNull();
+    expect(rewindTarget(INITIAL_TYPING)).toBeNull();
   });
 });
 

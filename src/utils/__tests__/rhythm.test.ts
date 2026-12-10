@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeRhythm, ghostCursorAt, recentQuoteAverage } from '../rhythm';
+import { analyzeRhythm, ghostCursorAt, phraseAroundWord, recentQuoteAverage } from '../rhythm';
+
+describe('phraseAroundWord', () => {
+  const passage = 'One two three,  four five six seven eight.';
+
+  it('keeps the selected word with up to five whole words and their punctuation', () => {
+    expect(phraseAroundWord(passage, 0)).toBe('One two three,  four five');
+    expect(phraseAroundWord(passage, 4)).toBe('three,  four five six seven');
+    expect(phraseAroundWord(passage, 7)).toBe('four five six seven eight.');
+  });
+
+  it('uses all available words in a short text and validates the word index', () => {
+    expect(phraseAroundWord('  Stay here.  ', 1)).toBe('Stay here.');
+    expect(phraseAroundWord('One two three four five.', 2)).toBe('two three four');
+    expect(phraseAroundWord(passage, -1)).toBe('');
+    expect(phraseAroundWord(passage, 8)).toBe('');
+  });
+});
 
 describe('analyzeRhythm', () => {
   it('charges pauses to the next word and leaves the first word out of the slowest ranking', () => {

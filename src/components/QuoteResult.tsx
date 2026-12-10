@@ -4,6 +4,7 @@ import { mistakesSentence } from '../utils/typingEngine';
 import { SHARE_CARD_TIMEOUT_MS } from '../utils/shareCard';
 import type { Rhythm } from '../utils/rhythm';
 import { dailyDateKey, dailyNumber, readDaily } from '../utils/daily';
+import { getKeptPassages, toggleKeptPassage } from '../utils/storage';
 
 export interface QuoteCompletion {
   streak: number;
@@ -13,6 +14,7 @@ export interface QuoteCompletion {
   passageNumber: number;
   firstClean: boolean;
   previousSeconds: number | null;
+  raced: boolean;
 }
 
 interface QuoteResultProps {
@@ -22,6 +24,9 @@ interface QuoteResultProps {
   /** "2 wrong keys, 1 early space", or empty for a clean run. */
   mistakes: string;
   completion: QuoteCompletion;
+  showStats: boolean;
+  hidden: boolean;
+  quoteId: string | undefined;
   showAudioHint: boolean;
   autoAdvance: boolean;
   autoAdvanceDelayMs: number;
@@ -29,6 +34,8 @@ interface QuoteResultProps {
   onNext: () => void;
   onAutoNext: () => void;
   onAgain: () => void;
+  onRace: () => void;
+  onDrill: (index: number, trigger: SVGGElement) => void;
   onSave: (signal: AbortSignal) => Promise<void>;
   onProgress: () => void;
   onToggleAutoAdvance: () => void;
@@ -80,10 +87,10 @@ function observation({ completion, wpm }: QuoteResultProps): string {
   return details[0]!.toUpperCase() + details.slice(1) + '.';
 }
 
-function RhythmStrip({ rhythm }: { rhythm: Rhythm }) {
+function RhythmStrip({ rhythm, onDrill }: { rhythm: Rhythm; onDrill: QuoteResultProps['onDrill'] }) {
   const [hovered, setHovered] = useState<number | null>(null);
   const [focused, setFocused] = useState<number | null>(null);
-  const [tabStop, setTabStop] = useState(0);
+  const [tabStop, setTabStop] = useState(() => Math.max(0, rhythm.words.findIndex(word => word.missed || word === rhythm.slowest)));
   const pointRefs = useRef<Array<SVGGElement | null>>([]);
   const { words, fastest, slowest } = rhythm;
   if (!words.length) return null;
@@ -94,15 +101,17 @@ function RhythmStrip({ rhythm }: { rhythm: Rhythm }) {
   const points = words.map((word, index) => {
     const x = (index + 0.5) * step;
     const y = word.wpm === null || top === bottom ? 14 : 23 - 18 * (word.wpm - bottom) / (top - bottom);
-    return { ...word, x, y };
+    return { ...word, x, y, canDrill: word.missed || word === slowest };
   });
   const active = points[hovered ?? focused ?? -1];
   const summary = [
     fastest && `Fastest on "${fastest.word}"`,
     slowest && slowest !== fastest && `slowest on "${slowest.word}"`,
   ].filter(Boolean).join(', ');
-  const label = (word: Rhythm['words'][number]) =>
-    `${word.word}, ${word.wpm === null ? 'speed unavailable' : `${word.wpm} wpm`}${word.missed ? ', missed here' : ''}`;
+  const label = (point: typeof points[number]) => {
+    const word = point.canDrill ? `Try the phrase around "${point.word}"` : point.word;
+    return `${word}, ${point.wpm === null ? 'speed unavailable' : `${point.wpm} wpm`}${point.missed ? ', missed here' : ''}`;
+  };
   const moveFocus = (event: React.KeyboardEvent<SVGGElement>, index: number) => {
     const next = {
       ArrowLeft: index - 1,
@@ -120,19 +129,28 @@ function RhythmStrip({ rhythm }: { rhythm: Rhythm }) {
       {active && (
         <span className="result-rhythm-detail" aria-hidden="true">
           {active.word}{active.wpm === null ? ' · Speed unavailable' : ` · ${active.wpm} wpm`}
+          {active.canDrill && ' · Try phrase'}
         </span>
       )}
       <svg viewBox="0 0 600 28" preserveAspectRatio="none" role="group"
         aria-label={summary ? `Typing rhythm. ${summary}.` : 'Typing rhythm. Word speeds unavailable.'}>
-        <path className="result-rhythm-line" pathLength="1"
+        <path className="result-rhythm-line"
           d={points.map(({ x, y }, i) => `${i ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`).join(' ')} />
         {points.map((point, index) => (
-          <g key={index} className="result-rhythm-point" role="img" aria-label={label(point)}
+          <g key={index} className="result-rhythm-point" role={point.canDrill ? 'button' : 'img'} aria-label={label(point)}
             tabIndex={index === tabStop ? 0 : -1}
             ref={el => { pointRefs.current[index] = el; }}
             onFocus={() => { setTabStop(index); setFocused(index); }}
             onBlur={() => setFocused(null)}
-            onKeyDown={event => moveFocus(event, index)}
+            onKeyDown={event => {
+              if (point.canDrill && (event.key === 'Enter' || event.key === ' ')) {
+                event.preventDefault();
+                if (!event.repeat) onDrill(index, event.currentTarget);
+                return;
+              }
+              moveFocus(event, index);
+            }}
+            onClick={point.canDrill ? event => onDrill(index, event.currentTarget) : undefined}
             onPointerEnter={() => setHovered(index)}
             onPointerLeave={() => setHovered(null)}>
             {point.missed && <line className="result-rhythm-miss" x1={point.x} x2={point.x} y1={point.y - 3} y2={point.y + 3} />}
@@ -151,6 +169,48 @@ const SAVE_LABELS = {
   saved: 'Saved',
   error: "Couldn't save",
 };
+
+function KeepPassage({ id }: { id: string }) {
+  const [kept, setKept] = useState(() => getKeptPassages().includes(id));
+  const [feedback, setFeedback] = useState('');
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    const sync = () => setKept(getKeptPassages().includes(id));
+    window.addEventListener('storage', sync);
+    window.addEventListener('sessionRecorded', sync);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener('sessionRecorded', sync);
+      window.clearTimeout(timer.current);
+    };
+  }, [id]);
+
+  const toggle = () => {
+    const next = toggleKeptPassage(id);
+    window.clearTimeout(timer.current);
+    if (next === null) {
+      setFeedback("Couldn't save");
+      return;
+    }
+    setKept(next);
+    setFeedback(next ? '' : 'Removed');
+    if (!next) timer.current = window.setTimeout(() => setFeedback(''), 1600);
+  };
+
+  return (
+    <>
+      <button type="button" className="btn result-quiet result-keep" aria-pressed={kept} onClick={toggle}>
+        {feedback || (kept ? 'Kept' : 'Keep')}
+        {kept && (
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <path d="m3 8 3 3 7-7" />
+          </svg>
+        )}
+      </button>
+      <span role="status" className="sr-only">{feedback || (kept ? 'Kept' : '')}</span>
+    </>
+  );
+}
 
 const QuoteResult: React.FC<QuoteResultProps> = (props) => {
   const { autoAdvance, autoAdvanceDelayMs: delay, onAutoNext, completion, seconds } = props;
@@ -230,13 +290,12 @@ const QuoteResult: React.FC<QuoteResultProps> = (props) => {
   const showDaily = useSyncExternalStore(subscribeDaily, dailyAvailable, () => false);
   const noticed = observation(props);
   const difference = completion.previousSeconds === null ? null : Math.round((completion.previousSeconds - seconds) * 10) / 10;
-  const race = difference === null ? '' : difference === 0
-    ? 'You matched your last run.'
-    : `${Math.abs(difference).toFixed(1)} s ${difference > 0 ? 'faster' : 'slower'} than your last run.`;
-
-  return (
-    <section className="result" aria-label="Result" onPointerEnter={onHover} onPointerMove={onHover}
-      onFocusCapture={cancelAdvance} onClickCapture={cancelAdvance}>
+  const previous = completion.raced ? 'your last run' : 'your last time on this passage';
+  const comparison = difference === null ? '' : difference === 0
+    ? `You matched ${previous}.`
+    : `${Math.abs(difference).toFixed(1)} s ${difference > 0 ? (completion.raced ? 'faster' : 'quicker') : 'slower'} than ${previous}.`;
+  const details = (
+    <>
       <dl className="result-figures">
         <div>
           <dt>Words a minute</dt>
@@ -251,11 +310,11 @@ const QuoteResult: React.FC<QuoteResultProps> = (props) => {
           <dd>{formatClock(seconds)}</dd>
         </div>
       </dl>
-      <RhythmStrip rhythm={completion.rhythm} />
+      <RhythmStrip rhythm={completion.rhythm} onDrill={props.onDrill} />
       <p className="result-note">
         <span>{mistakesSentence(props.mistakes)}</span>
         {noticed && <> {noticed}</>}
-        {race && <> {race}</>}
+        {comparison && <> {comparison}</>}
         {completion.personalBest && <em> Your fastest yet.</em>}
         {completion.streak > 1 && <em> Day {completion.streak} in a row.</em>}
       </p>
@@ -265,16 +324,27 @@ const QuoteResult: React.FC<QuoteResultProps> = (props) => {
           <button type="button" className="link-button" onClick={props.onDismissAudioHint}>Got it</button>
         </p>
       )}
+    </>
+  );
+
+  return (
+    <section className={`result${props.showStats ? '' : ' result-quiet-finish'}`} aria-label="Result" hidden={props.hidden}
+      onPointerEnter={onHover} onPointerMove={onHover} onFocusCapture={cancelAdvance} onClickCapture={cancelAdvance}>
+      {props.showStats && details}
       <div className="result-actions">
-        <button type="button" className="btn btn-primary result-next" onClick={props.onNext}>
-          {countingDown && delay > 0 && (
-            <span key={delay} className="result-next-fill" aria-hidden="true" style={{ animationDuration: `${delay}ms` }} />
-          )}
-          <span>Next quote</span>
-          <kbd aria-hidden="true" className={countingDown && delay > 0 ? 'result-next-key is-counting' : undefined}>Enter</kbd>
-          {countingDown && delay > 0 && <span ref={remaining} className="result-seconds">{Math.ceil(delay / 1000)} s</span>}
-        </button>
-        <button type="button" className="btn" onClick={props.onAgain}>Type again</button>
+        <div className="result-action-row">
+          <button type="button" className="btn btn-primary result-next" onClick={props.onNext}>
+            {countingDown && delay > 0 && (
+              <span key={delay} className="result-next-fill" aria-hidden="true" style={{ animationDuration: `${delay}ms` }} />
+            )}
+            <span>Next quote</span>
+            <kbd aria-hidden="true" className={countingDown && delay > 0 ? 'result-next-key is-counting' : 'result-next-key'}>Enter</kbd>
+            {countingDown && delay > 0 && <span ref={remaining} className="result-seconds">{Math.ceil(delay / 1000)} s</span>}
+          </button>
+          <button type="button" className="btn" onClick={props.onAgain}>Type again</button>
+          <button type="button" className="btn result-quiet" onClick={props.onRace}>Race last run</button>
+        </div>
+        {props.quoteId && <KeepPassage key={props.quoteId} id={props.quoteId} />}
         <button type="button" className="btn result-save" aria-disabled={saveState === 'saving'} onClick={() => void save()}>
           {SAVE_LABELS[saveState]}
           {saveState === 'saved' && (
@@ -292,6 +362,12 @@ const QuoteResult: React.FC<QuoteResultProps> = (props) => {
           Auto-advance
         </button>
       </div>
+      {!props.showStats && (
+        <details className="result-details">
+          <summary>Details</summary>
+          {details}
+        </details>
+      )}
     </section>
   );
 };

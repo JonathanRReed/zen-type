@@ -10,6 +10,8 @@ import {
   getHistory,
   getHints,
   updateSettings,
+  getKeptPassages,
+  parseKeptPassages,
   saveSettings,
   setJSON,
   normalizeSettings,
@@ -46,6 +48,7 @@ export interface Backup {
   drafts: Draft[];
   draftPrefs: DraftPrefs;
   daily?: DailyLog;
+  kept?: string[];
 }
 
 export interface RestoreSummary {
@@ -66,6 +69,7 @@ export async function buildBackup(): Promise<Backup> {
     drafts: await exportDrafts(),
     draftPrefs: getDraftPrefs(),
     daily: readDaily(),
+    kept: getKeptPassages(),
   };
 }
 
@@ -123,6 +127,7 @@ export function parseBackup(text: string): Backup {
     hints: isRecord(data.hints) ? (data.hints as Hints) : {},
     drafts,
     ...(isRecord(data.daily) ? { daily: parseDailyLog(data.daily) } : {}),
+    ...(Array.isArray(data.kept) ? { kept: parseKeptPassages(data.kept) } : {}),
     draftPrefs: isRecord(data.draftPrefs) ? ({ ...getDraftPrefs(), ...(data.draftPrefs as Partial<DraftPrefs>) }) : getDraftPrefs(),
   };
 }
@@ -143,12 +148,15 @@ export async function restoreBackup(backup: Backup): Promise<RestoreSummary> {
   const merged = Array.from(byId.values()).sort((a, b) => a.date.localeCompare(b.date));
   const trimmed = merged.length > HISTORY_LIMIT ? merged.slice(merged.length - HISTORY_LIMIT) : merged;
   try {
-    const values = {
+    const values: Record<string, unknown> = {
       [STORAGE_KEYS.HISTORY]: trimmed,
       [STORAGE_KEYS.STATS]: backup.stats,
       [STORAGE_KEYS.HINTS]: { ...getHints(), ...backup.hints },
       [STORAGE_KEYS.SETTINGS]: backup.settings,
     };
+    if (backup.kept?.length) {
+      values[STORAGE_KEYS.KEPT] = [...new Set([...getKeptPassages(), ...backup.kept])];
+    }
     for (const [key, value] of Object.entries(values)) {
       setJSON(key, value);
       if (localStorage.getItem(key) !== JSON.stringify(value)) throw new Error('Storage write failed.');
