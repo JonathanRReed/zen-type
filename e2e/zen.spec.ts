@@ -51,6 +51,42 @@ test('a committed scene word leaves a brief still tint with reduced motion', asy
   await expect.poll(async () => (await draftBodies(page))[0]?.body).toBe('SnOw,snows ');
 });
 
+test('a scene echo keeps its afterglow through a burst of ordinary words', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    localStorage.setItem('zt.settings', JSON.stringify({ theme: 'Void' }));
+    const gl = WebGL2RenderingContext.prototype;
+    const locations = new WeakSet<WebGLUniformLocation>();
+    const getUniform = gl.getUniformLocation;
+    gl.getUniformLocation = function (program, name) {
+      const location = getUniform.call(this, program, name);
+      if (location && name === 'uRippleMeta') locations.add(location);
+      return location;
+    };
+    const upload = gl.uniform4fv;
+    gl.uniform4fv = function (location, values, offset, length) {
+      if (location && locations.has(location)) {
+        document.documentElement.dataset.echoAfterglow = String([3, 7, 11, 15].some(i => values[i] === 4));
+      }
+      upload.call(this, location, values, offset, length);
+    };
+  });
+  await open(page, '/zen/');
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-echo-afterglow', 'false');
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 60_000);
+  const drawnAfterglow = async () => {
+    await page.clock.runFor(32);
+    return html.getAttribute('data-echo-afterglow');
+  };
+  await page.keyboard.insertText('bell ');
+  await expect.poll(drawnAfterglow).toBe('true');
+  for (const word of ['one ', 'two ', 'three ', 'four ', 'five ']) await page.keyboard.insertText(word);
+  await expect.poll(drawnAfterglow).toBe('true');
+  await page.clock.fastForward(1_100);
+  await expect.poll(drawnAfterglow).toBe('false');
+});
+
 test('Backspace brings back the last drifting word and rolls back an already saved commit', async ({ page }) => {
   await open(page, '/zen/');
   const input = page.getByLabel('Free-flow typing input');
@@ -295,6 +331,20 @@ type DailyStore = Record<string, { prompt?: {
   index: number; words: number; draftId?: string; doneAt?: number; dismissed?: boolean; deepest?: { word: string; rank: number };
 } }>;
 
+test('choosing the prompt on a first visit clears the hint covering it', async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ baseURL });
+  try {
+    await open(page, '/zen/');
+    const hint = page.getByRole('button', { name: 'Dismiss hint' });
+    await expect(hint).toBeVisible();
+    await page.getByRole('button', { name: 'Write to this' }).click();
+    await expect(page.locator('.daily-prompt-text')).toBeVisible();
+    await expect(hint).toBeHidden();
+  } finally {
+    await page.close();
+  }
+});
+
 test("the prompt reveals the deepest word at 100 words and keeps it on reopen", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const listRequests: string[] = [];
@@ -409,4 +459,40 @@ test("the prompt stays out of the way: typing hides it, and Not today is remembe
   await expect(offer).toHaveCount(0);
   await reopen.click();
   await expect(offer).toBeVisible();
+});
+
+test('keeps the prompt draft reachable after starting blank and offers a new prompt at midnight', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-10T12:00:00') });
+  await open(page, '/zen/');
+  await page.getByRole('button', { name: 'Write to this' }).click();
+  await expect(page.locator('.daily-goal')).toContainText('0 of 100 words');
+  await page.keyboard.insertText('one ');
+  await expect.poll(async () => (await draftBodies(page))[0]?.body).toBe('one ');
+  await page.reload();
+  await page.getByRole('button', { name: 'Start blank' }).click();
+  const resume = page.getByRole('button', { name: "Continue today's prompt" });
+  await resume.click();
+  await expect(page.locator('.daily-goal')).toContainText('1 of 100 words');
+
+  await page.clock.setSystemTime(new Date('2026-12-10T23:59:59'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.clock.fastForward(2_000);
+  await page.keyboard.insertText('more');
+  await page.getByRole('button', { name: 'Set this prompt aside' }).click();
+  await expect.poll(async () => (await draftBodies(page))[0]?.body).toBe('one \n\nmore');
+  await expect(page.getByRole('group', { name: "Today's prompt" })).toContainText('A kitchen you knew as a child.');
+});
+
+test('reveals the deepest word in the open prompt with local storage blocked', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Denied', 'SecurityError'); } });
+  });
+  await open(page, '/zen/');
+  await page.getByRole('button', { name: 'Write to this' }).click();
+  const goal = page.getByRole('progressbar', { name: 'Prompt word goal' });
+  await expect(goal).toHaveAttribute('aria-valuenow', '0');
+  for (let i = 0; i < 100; i++) await page.keyboard.insertText('chrysalis ');
+  await expect(goal).toHaveAttribute('aria-valuenow', '100');
+  await expect(page.getByRole('button', { name: 'Deepest word today: chrysalis' })).toBeVisible();
 });

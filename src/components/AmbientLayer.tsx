@@ -56,8 +56,8 @@ function answer(renderer: AmbientRenderer, { kind, x, y, echo }: FeelDetail, the
       else if ((theme === 'Void' || theme === 'Cosmic') && echo.kind === 'moon') renderer.ripple(x, y, 1, 2, 0.3, 1);
       else if (theme === 'Glacier' && echo.kind === 'frost') renderer.ripple(x, y, 1, 2, 0.24, 2);
       else if (theme in NATIVE_ECHO && NATIVE_ECHO[theme as keyof typeof NATIVE_ECHO] === echo.kind) {
-        renderer.ripple(x, y, 1.25, 1, 0.34);
-      } else renderer.ripple(x, y, 1, 0, 0.42);
+        renderer.ripple(x, y, 1.25, 1, 0.34, 4);
+      } else renderer.ripple(x, y, 1, 1, 0.32, 4);
       break;
     case 'word':
       renderer.ripple(x, y, 1, 0, 0.42);

@@ -201,8 +201,11 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
   // Prompt of the day. Offered above an empty line, kept out of the way of
   // anyone who just starts typing.
   const [daily, setDaily] = useState<DailyPromptState>(readTodaysPrompt);
+  const [today, setToday] = useState(() => localDateKey());
+  const promptIsPast = daily.dateKey !== today;
   const goalRef = useRef<PromptGoal | null>(null);
   const [goalWords, setGoalWords] = useState<number | null>(null);
+  const promptAttached = goalWords !== null;
   const [goalDone, setGoalDone] = useState(false);
   const [goalJustDone, setGoalJustDone] = useState(false);
   const [started, setStarted] = useState(false);
@@ -373,9 +376,12 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       const deepest = await findDeepestWord(body, prompt, reveal.signal);
       if (!deepest || reveal.signal.aborted || !getSettings().deepestWord) return;
       const current = readDailyPromptRecord(dateKey);
-      if (current?.draftId !== draftId || current.doneAt !== doneAt || current.deepest) return;
-      const record = writeDailyPromptRecord(dateKey, { index }, { deepest });
-      setDaily(day => day.dateKey === dateKey ? { ...day, record: record ?? { ...current, deepest } } : day);
+      if (current && (current.draftId !== draftId || current.doneAt !== doneAt || current.deepest)) return;
+      if (!current && (goalRef.current !== goal || goal.doneAt !== doneAt)) return;
+      const record = current && writeDailyPromptRecord(dateKey, { index }, { deepest });
+      setDaily(day => day.dateKey === dateKey && day.record?.draftId === draftId
+        ? { ...day, record: record ?? { ...day.record, words: goal.words, doneAt, deepest } }
+        : day);
     }).catch(() => {
       // The prompt is already complete if the word list is unavailable.
     });
@@ -383,7 +389,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
 
   const restorePrompt = useCallback((prompt: DailyPromptState, draftId: string) => {
     const words = countWords(transcriptRef.current);
-    const previous = readDailyPromptRecord(prompt.dateKey);
+    const previous = readDailyPromptRecord(prompt.dateKey) ?? prompt.record;
     const sameDraft = previous?.draftId === draftId;
     const reachedGoal = !(sameDraft && previous.doneAt) && words >= PROMPT_GOAL_WORDS;
     const doneAt = (sameDraft && previous.doneAt) || (reachedGoal ? Date.now() : 0);
@@ -463,46 +469,32 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     return () => window.clearTimeout(timer);
   }, [daily, returnDraft, started]);
 
-  // Left open past midnight: offer the new day's prompt next time the tab is seen.
+  // Refresh an idle prompt at midnight. Keep the prompt of an open draft pinned.
   useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState !== 'visible' || goalRef.current) return;
-      if (localDateKey() !== daily.dateKey) setDaily(readTodaysPrompt());
+    let timer: number;
+    const refresh = () => {
+      window.clearTimeout(timer);
+      const now = new Date();
+      const date = localDateKey(now);
+      setToday(date);
+      if (!promptAttached && date !== daily.dateKey) setDaily(readTodaysPrompt());
+      const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      timer = window.setTimeout(refresh, next.getTime() - now.getTime());
     };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [daily.dateKey]);
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [daily.dateKey, promptAttached]);
 
   const choosePrompt = useCallback(() => {
     attachPrompt(daily);
     inputRef.current?.focus();
   }, [attachPrompt, daily]);
-
-  /** Put the prompt away for today. Its draft stays in Drafts. */
-  const setPromptAside = useCallback(() => {
-    const record = writeDailyPromptRecord(daily.dateKey, daily, { dismissed: true });
-    setDaily(d => ({ ...d, record: record ?? { index: d.index, words: 0, dismissed: true } }));
-    if (goalRef.current) {
-      goalRef.current = null;
-      setGoalWords(null);
-      setGoalDone(false);
-      setGoalJustDone(false);
-      // Save what went to the prompt, then let new words start a fresh
-      // draft, as they would without one.
-      saveDraft();
-      const id = activeDraftIdRef.current;
-      lastCommitRef.current = null;
-      continueParagraphRef.current = false;
-      activeDraftIdRef.current = null;
-      transcriptRef.current = '';
-      draftDirtyRef.current = false;
-      setHasCommitted(false);
-      void draftStore().then(store => {
-        if (activeDraftIdRef.current === null && store.getActiveDraftId() === id) store.setActiveDraftId(null);
-      }).catch(flagDraftFailure);
-    }
-    inputRef.current?.focus();
-  }, [daily, flagDraftFailure, saveDraft]);
 
   /** Bring a set-aside prompt back: offered again, or reopened if it was begun. */
   const reopenPrompt = useCallback(() => {
@@ -808,6 +800,36 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
 
     markDraftDirty();
   }, [ensureAnimating, ensureDraftInitialized, markDraftDirty, pulseInput, revealDeepest, spawnToken]);
+
+  const setPromptAside = useCallback(() => {
+    const goal = goalRef.current;
+    const pending = inputRef.current?.value;
+    if (goal && pending) {
+      commitWord(pending, '');
+      setInputValue('');
+    }
+    const record = writeDailyPromptRecord(daily.dateKey, daily, { dismissed: true });
+    setDaily(d => ({ ...d, record: record ?? { index: d.index, words: 0, ...d.record, dismissed: true } }));
+    if (goal) {
+      goalRef.current = null;
+      setGoalWords(null);
+      setGoalDone(false);
+      setGoalJustDone(false);
+      saveDraft();
+      const id = activeDraftIdRef.current;
+      lastCommitRef.current = null;
+      continueParagraphRef.current = false;
+      activeDraftIdRef.current = null;
+      transcriptRef.current = '';
+      draftDirtyRef.current = false;
+      setHasCommitted(false);
+      setStarted(false);
+      void draftStore().then(store => {
+        if (activeDraftIdRef.current === null && store.getActiveDraftId() === id) store.setActiveDraftId(null);
+      }).catch(flagDraftFailure);
+    }
+    inputRef.current?.focus();
+  }, [commitWord, daily, flagDraftFailure, saveDraft]);
 
   const finishSitting = useCallback(async () => {
     const line = inputRef.current;
@@ -1248,12 +1270,11 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
   // Everything that sits by the writing line follows it above the keyboard.
   const stageStyle = keyboardInset > 0 ? ({ '--zen-line-bottom': `${keyboardInset + 56}px` } as React.CSSProperties) : undefined;
 
-  const promptAttached = goalWords !== null;
   const deepest = goalDone && settings.deepestWord ? daily.record?.deepest : undefined;
   const promptDismissed = !!daily.record?.dismissed;
   const offerPrompt = returnDraft === null && !promptAttached && !started && !finishState;
   const showPromptOffer = offerPrompt && !promptDismissed && !daily.record?.draftId;
-  const showPromptReopen = offerPrompt && promptDismissed;
+  const showPromptReopen = offerPrompt && (promptDismissed || !!daily.record?.draftId);
   const dailyState = promptAttached ? (goalDone ? 'done' : 'writing') : showPromptOffer ? 'offer' : undefined;
   const returnWords = returnDraft ? countWords(returnDraft.body) : 0;
   const returnTitle = returnDraft?.title?.trim() || 'Untitled';
@@ -1281,15 +1302,14 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       {promptAttached && (
         <div className="daily-prompt">
           <p className="daily-prompt-text">{daily.text}</p>
-          {goalDone && (
-            <div className="zen-prompt-completion">
-              {goalJustDone && <p role="status">{PROMPT_GOAL_WORDS} words on today's prompt.</p>}
-              <div aria-live="polite">{deepest && <DeepestWordNote key={deepest.word} {...deepest} today />}</div>
-            </div>
-          )}
+          <div className="zen-prompt-completion">
+            <div role="status">{goalJustDone && <p>{PROMPT_GOAL_WORDS} words on {promptIsPast ? 'this' : "today's"} prompt.</p>}</div>
+            <div aria-live="polite">{deepest && <DeepestWordNote key={deepest.word} {...deepest} today={!promptIsPast} />}</div>
+          </div>
           <p className="daily-prompt-meta">
-            {goalDone && <span>Tomorrow's prompt arrives at midnight.</span>}
-            <button type="button" className="daily-prompt-action" onClick={setPromptAside} aria-label="Set today's prompt aside">
+            {goalDone && <span>{promptIsPast ? "Today's prompt is ready." : "Tomorrow's prompt arrives at midnight."}</span>}
+            <button type="button" className="daily-prompt-action" onClick={setPromptAside}
+              aria-label={promptIsPast ? 'Set this prompt aside' : "Set today's prompt aside"}>
               Set aside
             </button>
           </p>
@@ -1411,7 +1431,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
             className="daily-prompt-action"
             onClick={reopenPrompt}
           >
-            Today's prompt
+            {daily.record?.draftId ? "Continue today's prompt" : "Today's prompt"}
           </button>
         </div>
       )}
@@ -1419,6 +1439,11 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       {promptAttached && (
         <div
           className="daily-goal"
+          role="progressbar"
+          aria-label="Prompt word goal"
+          aria-valuemin={0}
+          aria-valuemax={PROMPT_GOAL_WORDS}
+          aria-valuenow={Math.min(PROMPT_GOAL_WORDS, goalWords)}
           data-done={goalDone ? 'true' : undefined}
           data-just-done={goalJustDone ? 'true' : undefined}
         >

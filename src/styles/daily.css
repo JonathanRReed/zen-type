@@ -139,14 +139,24 @@
     margin-top: 0.6rem;
   }
 
+  .daily-clues li {
+    animation: daily-reveal 240ms var(--ease-out) both;
+  }
+
   .daily-result-note {
     margin-top: 0.45rem;
     overflow-wrap: anywhere;
   }
 
   .daily-plain {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 1rem;
     width: min(100%, 43rem);
     margin-top: 0.5rem;
+    color: var(--ink-soft);
+    font: 1rem/1.4 var(--voice-font);
   }
 
   .daily-stage .passage-text:has(.daily-blank) {
@@ -315,6 +325,17 @@
     margin-top: 1.25rem;
   }
 
+  .daily-archive {
+    width: min(100%, 43rem);
+    margin-top: 0.5rem;
+  }
+
+  .daily-archive > summary {
+    display: list-item;
+    align-content: center;
+    cursor: pointer;
+  }
+
   .daily-calendar h2 {
     grid-column: 1 / -1;
     color: var(--ink-soft);
@@ -341,6 +362,10 @@
     height: 0.48rem;
     border-radius: 50%;
     background: var(--ink-line);
+  }
+
+  span.daily-day::before {
+    opacity: 0.3;
   }
 
   .daily-day[data-played]::before {
@@ -377,13 +402,14 @@
     white-space: nowrap;
   }
 
-  html[data-motion='off'] :is(.daily-reveal, .daily-blank-answer) {
+  html[data-motion='off'] :is(.daily-reveal, .daily-blank-answer, .daily-clues li) {
     animation: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
     .daily-reveal,
-    .daily-blank-answer {
+    .daily-blank-answer,
+    .daily-clues li {
       animation: none;
     }
   }

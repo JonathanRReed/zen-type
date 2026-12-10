@@ -31,7 +31,7 @@ const RIPPLE_LIFE = 2.2;
 
 /** What a ripple looks like: 0 tints it with the accent, 1 the second accent, 2 pale light. */
 export type RippleTint = 0 | 1 | 2;
-export type RippleEffect = 0 | 1 | 2 | 3; // word, moon, snow, ink
+export type RippleEffect = 0 | 1 | 2 | 3 | 4; // word, moon, snow, ink, afterglow
 
 interface Ripple {
   x: number;

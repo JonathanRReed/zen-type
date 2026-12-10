@@ -104,6 +104,11 @@
     animation: daily-arrive 0.28s var(--ease-out) both;
   }
 
+  /* Choosing a prompt already tells the typist where to start. */
+  html:has(.daily-prompt) .first-run-hint {
+    display: none;
+  }
+
   /* The timer has the top spot; the prompt sits under it. */
   .zen-stage:has(.flow-timer) .daily-prompt {
     top: calc(7.5rem + env(safe-area-inset-top));

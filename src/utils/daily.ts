@@ -1,14 +1,15 @@
 import { dailyBlankWords } from '../data/daily-blanks';
 import { DAILY_ORDER } from './daily-order';
 import type { Quote } from './quotes';
-import { buildRhythmGrid } from './rhythm';
+import { buildRhythmGrid, type TimedKey } from './rhythm';
 import { recordSession, type SessionSummary } from './storage';
-import type { TypingBlank } from './typingEngine';
+import type { TypingBlank, TypingState } from './typingEngine';
 
 export const DAILY_STORAGE_KEY = 'zt.daily';
 export const DAILY_START = '2026-12-10';
 
 const DAY_MS = 86_400_000;
+const CHECKPOINT_KEY = 'zt.daily.inProgress';
 const scheduledIds = new Set(DAILY_ORDER);
 
 export type DailyGuess = 'right' | 'wrong' | 'skipped' | null;
@@ -45,6 +46,41 @@ export interface DailyRun {
 }
 
 export type DailyLog = Record<string, { passage?: DailyRun; prompt?: unknown }>;
+
+export interface DailyCheckpoint {
+  state: TypingState;
+  keys: TimedKey[];
+}
+
+export function readDailyCheckpoint(date: string, passage: Quote) {
+  try {
+    const raw = sessionStorage.getItem(CHECKPOINT_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw) as {
+      date: string; id: string; plain: boolean; practice: boolean;
+      state: Omit<TypingState, 'errors'> & { errors: number[] }; keys: TimedKey[];
+    };
+    if (saved.date !== date || saved.id !== passage.id || saved.state.complete || !saved.state.startedAt ||
+      saved.state.cursor < 0 || saved.state.cursor > passage.text.length ||
+      !Array.isArray(saved.state.errors) || !Array.isArray(saved.keys)) return;
+    return { ...saved, state: { ...saved.state, errors: new Set(saved.state.errors), lastChar: '', lastTs: 0 } };
+  } catch { return undefined; }
+}
+
+export function saveDailyCheckpoint(date: string, id: string, plain: boolean, practice: boolean, { state, keys }: DailyCheckpoint) {
+  try {
+    if (state.startedAt !== null && !state.complete) {
+      sessionStorage.setItem(CHECKPOINT_KEY, JSON.stringify({ date, id, plain, practice, state: { ...state, errors: [...state.errors] }, keys }));
+    }
+  } catch { /* Session storage is optional. */ }
+}
+
+export function clearDailyCheckpoint(date: string) {
+  try {
+    const raw = sessionStorage.getItem(CHECKPOINT_KEY);
+    if (raw && JSON.parse(raw).date === date) sessionStorage.removeItem(CHECKPOINT_KEY);
+  } catch { /* Session storage is optional. */ }
+}
 
 type DailyDate =
   | { kind: 'passage' | 'future'; date: string }
@@ -93,11 +129,12 @@ export function twistFor(dateKey: string): 'blank' | undefined {
 
 export function pickDailyBlank(dateKey: string, passage: Quote): DailyBlank | undefined {
   const word = dailyBlankWords[passage.id];
-  if (twistFor(dateKey) !== 'blank' || !word || !/^[a-z]{5,}$/u.test(word)) return;
+  if (twistFor(dateKey) !== 'blank' || !word || !/^[a-z]{3,}$/u.test(word)) return;
   const words = [...passage.text.matchAll(/\S+/gu)];
-  const mentions = words.filter(match => match[0].replace(/[.,;:!?]+$/u, '').toLowerCase() === word);
-  const match = mentions[0];
-  if (mentions.length !== 1 || !match?.[0].startsWith(word)) return;
+  const mentions = passage.text.toLowerCase().match(new RegExp(`\\b${word}\\b`, 'gu'));
+  if (mentions?.length !== 1) return;
+  const match = words.find(entry => entry[0].replace(/[.,;:!?]+$/u, '') === word);
+  if (!match) return;
   const index = words.indexOf(match);
   if (index === 0 || index === words.length - 1) return;
   return { start: match.index, end: words[index + 1]!.index, word, index };
@@ -183,7 +220,7 @@ export async function updateDailyPassage(
   const write = () => {
     const log = readDaily();
     const entry = log[key];
-    const passage = update(entry?.passage ?? unsaved);
+    const passage = update(unsaved ?? entry?.passage);
     log[key] = { ...entry, passage };
     try {
       localStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify(log));

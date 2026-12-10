@@ -153,6 +153,46 @@ test('saves the first daily, reveals the writer once, and shares without spoiler
   await expect(page.getByRole('link', { name: "Today's passage" })).toHaveCount(0);
 });
 
+test('opens a copied dated result in a fresh browser context after two months', async ({ page, context, browser, baseURL }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await open(page, '/daily/');
+  await typeItPlain(page);
+  await typeQuote(page, thursdayPassage);
+  await page.getByRole('region', { name: 'Guess the writer' }).getByRole('button', { name: author }).click();
+  await page.getByRole('button', { name: 'Copy result' }).click();
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+  const share = await page.evaluate(() => navigator.clipboard.readText());
+  const url = new URL(share.split('\n').at(-1)!);
+
+  const fresh = await browser.newContext({ timezoneId: 'America/Chicago' });
+  try {
+    const recipient = await fresh.newPage();
+    await recipient.clock.install({ time: new Date('2027-02-10T18:00:00Z') });
+    await open(recipient, `${baseURL}${url.pathname}${url.hash}`);
+    await expect(recipient.getByText('No. 1', { exact: true })).toBeVisible();
+    await expect(recipient.getByText(author, { exact: true })).toHaveCount(0);
+    await typeItPlain(recipient);
+    expect(await readQuote(recipient)).toBe(thursdayPassage);
+  } finally {
+    await fresh.close();
+  }
+});
+
+test('opens the archive from an unplayed passage using only the keyboard', async ({ page }) => {
+  await page.clock.setSystemTime(new Date('2026-12-11T18:00:00Z'));
+  await open(page, '/daily/');
+  await page.keyboard.press('Tab');
+  await expect(page.getByText('Passage archive')).toBeFocused();
+  await page.keyboard.press('Enter');
+  const calendar = page.getByRole('region', { name: 'Last 8 weeks' });
+  await page.keyboard.press('Tab');
+  await expect(calendar.getByRole('link', { name: /Dec 11, 2026/u })).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(calendar.getByRole('link', { name: /Dec 10, 2026/u })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('No. 1', { exact: true })).toBeVisible();
+});
+
 test('unlocks two clues, keeps wrong guesses across reload, and reveals after the third miss', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { value: {
@@ -261,6 +301,24 @@ test('refreshes an idle page when it returns to the foreground after midnight', 
   await expect(page.locator('[data-typing-surface]')).toBeFocused();
 });
 
+test('resumes the Thursday blank where the typist left it on reload', async ({ page }) => {
+  await open(page, '/daily/');
+  const start = thursdayPassage.indexOf('gradually');
+  await typeQuote(page, `${thursdayPassage.slice(0, start)}slow`);
+  await expectProgress(page, start);
+  await page.reload();
+  await expectProgress(page, start);
+  const blank = page.locator('.daily-blank');
+  await expect(blank).toHaveText('slow');
+  await expect(page.locator('[data-typing-surface]')).toBeFocused();
+  await typeQuote(page, 'ly ');
+  await expect(blank.locator('.daily-blank-answer')).toHaveText('gradually');
+  await typeQuote(page, thursdayPassage.slice(thursdayPassage.indexOf('become')));
+  await revealWriter(page);
+  await expect(page.getByText('You wrote slowly. The writer used gradually.')).toBeVisible();
+  expect(await localJSON(page, 'zt.history')).toHaveLength(1);
+});
+
 test('keeps a Thursday blank over midnight, accepts a different word, and saves the finish on Friday', async ({ page }) => {
   await page.clock.setSystemTime(new Date('2026-12-11T05:59:50Z'));
   await open(page, '/daily/');
@@ -340,6 +398,30 @@ test('keeps the result shareable when the browser blocks local storage', async (
   await page.getByRole('button', { name: 'Copy result' }).click();
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('/daily/#2026-12-10');
+});
+
+test('keeps each guess when a previously saved passage becomes read-only', async ({ page }) => {
+  await open(page, '/daily/');
+  await typeItPlain(page);
+  await typeQuote(page, await readQuote(page));
+  const guess = page.getByRole('region', { name: 'Guess the writer' });
+  await expect(guess).toBeVisible();
+  await page.evaluate(() => {
+    const save = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'zt.daily') throw new DOMException('Full', 'QuotaExceededError');
+      save.call(this, key, value);
+    };
+  });
+  const wrong = guess.getByRole('button').filter({ hasNotText: author });
+  await wrong.nth(0).click();
+  await expect(wrong.nth(0)).toBeDisabled();
+  await wrong.nth(1).click();
+  await expect(wrong.nth(0)).toBeDisabled();
+  await expect(wrong.nth(1)).toBeDisabled();
+  await guess.getByRole('button', { name: author }).click();
+  await expect(page.getByRole('figure', { name: 'Share preview' })).toContainText('Writer on the 3rd guess');
+  await expect(page.getByText('This run could not be saved in this browser.')).toBeVisible();
 });
 
 test.describe('on a touch viewport', () => {

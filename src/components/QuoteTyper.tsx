@@ -29,7 +29,7 @@ import { INITIAL_TYPING, typingReducer, typedRuns, describeMistakes, rewindTarge
 import { analyzeRhythm, ghostCursorAt, phraseAroundWord, recentQuoteAverage, type Rhythm, type TimedKey } from '../utils/rhythm';
 import { isStrayTypingKey } from '../utils/strayKey';
 import { feel, feelAt } from '../utils/feel';
-import type { DailyBlank } from '../utils/daily';
+import type { DailyBlank, DailyCheckpoint } from '../utils/daily';
 
 /** Clean keys in a row before the caret warms: about five words. */
 const FLOW_AFTER = 28;
@@ -47,6 +47,9 @@ interface QuoteTyperProps {
     practice: boolean;
     canGuess: boolean;
     blank?: DailyBlank;
+    resume?: DailyCheckpoint;
+    archive?: React.ReactNode;
+    onLeave?: (checkpoint: DailyCheckpoint) => void;
     onTypePlain: () => void;
     onStart: () => void;
     onFinish: (summary: SessionSummary, rhythm: Rhythm, blankWord?: string) => void;
@@ -83,9 +86,10 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId,
     ...(quoteId ? { id: quoteId } : {}),
   });
   const activeQuote = active.text;
-  const [visibleTyping, setTyping] = useState(INITIAL_TYPING);
-  const typingRef = useRef(INITIAL_TYPING);
-  const keysRef = useRef<TimedKey[]>([]);
+  const initialTyping = daily?.resume?.state ?? INITIAL_TYPING;
+  const [visibleTyping, setTyping] = useState(initialTyping);
+  const typingRef = useRef(initialTyping);
+  const keysRef = useRef<TimedKey[]>(daily?.resume?.keys ?? []);
   const replayRef = useRef<{ seconds: number; offsets?: number[] } | null>(null);
   const [drill, setDrill] = useState<PhraseDrill | null>(null);
   const drillRef = useRef<PhraseDrill | null>(null);
@@ -129,9 +133,13 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId,
 
   const isDaily = !!daily;
   const onDailyStart = daily?.onStart;
+  const onDailyLeave = daily?.onLeave;
   useEffect(() => {
-    if (ts.startedAt !== null) onDailyStart?.();
-  }, [onDailyStart, ts.startedAt]);
+    if (!onDailyLeave) return;
+    const save = () => onDailyLeave({ state: typingRef.current, keys: keysRef.current });
+    window.addEventListener('pagehide', save);
+    return () => window.removeEventListener('pagehide', save);
+  }, [onDailyLeave]);
 
   // Schedule the next character boundary instead of polling between steps.
   useEffect(() => {
@@ -167,6 +175,7 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId,
     const now = practicing ? 0 : Date.now();
     const next = typingReducer(previous, action, now, blank);
     if (next === previous) return;
+    if (previous.startedAt === null && next.startedAt !== null) onDailyStart?.();
     if (!practicing && action.type === 'type' && next.cursor !== previous.cursor) {
       // Anchor the next word's timing at the end of the blank, so time spent
       // choosing a word doesn't make the next copied word look slow.
@@ -177,7 +186,7 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId,
     }
     typingRef.current = next;
     setTyping(next);
-  }, [blank]);
+  }, [blank, onDailyStart]);
 
   const handleReset = useCallback(() => {
     drillRef.current = null;
@@ -839,11 +848,13 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId,
           </button>
         )}
       </div>
-      {blank && ts.startedAt === null && (
+      {blank && (ts.startedAt === null || atBlank) && (
         <div className="daily-plain">
-          <button type="button" className="daily-action" onClick={daily?.onTypePlain}>Type it plain</button>
+          <span>Type a word, then press Space.</span>
+          {ts.startedAt === null && <button type="button" className="daily-action" onClick={daily?.onTypePlain}>Type it plain</button>}
         </div>
       )}
+      {ts.startedAt === null && daily?.archive}
 
       {drill && (
         <div className="phrase-actions">

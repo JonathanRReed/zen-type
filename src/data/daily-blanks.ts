@@ -3,13 +3,13 @@
 export const dailyBlankWords: Readonly<Record<string, string>> = {
   'lao-tzu-08': 'gradually',
   'kabir-09': 'dances',
-  // The passage also has "tea-master". Its other long words repeat.
-  'kakuzo-okakura-07': 'master',
-  'henry-david-thoreau-07': 'culminates',
+  // Use a shorter word where the passage repeats the longer candidates.
+  'kakuzo-okakura-07': 'made',
+  'henry-david-thoreau-07': 'present',
   'confucius-08': 'floating',
   'confucius-20': 'difficult',
   'kakuzo-okakura-21': 'subtle',
-  'ralph-waldo-emerson-13': 'infallible',
+  'ralph-waldo-emerson-13': 'tone',
   'boethius-03': 'fortune',
   'kabir-16': 'madman',
   'michel-de-montaigne-12': 'patience',
@@ -40,9 +40,9 @@ export const dailyBlankWords: Readonly<Record<string, string>> = {
   'inazo-nitobe-01': 'composure',
   'lao-tzu-05': 'cooking',
   'the-buddha-17': 'greater',
-  // The passage also has "fear". Only "feared" is long enough.
-  'epictetus-07': 'feared',
-  'epictetus-43': 'sometimes',
+  // The contrast carries the sentence, and the longer words repeat.
+  'epictetus-07': 'but',
+  'epictetus-43': 'person',
   'henry-david-thoreau-15': 'farthest',
   'inazo-nitobe-06': 'knows',
   'ralph-waldo-emerson-34': 'apologies',

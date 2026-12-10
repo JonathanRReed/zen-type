@@ -7,7 +7,8 @@ import { writerClues } from '../data/writers';
 import { useSettings } from '../hooks/useSettings';
 import {
   DAILY_START, dailyDateKey, dailyMidnight, dailyNumber, dailySlowest, dailyWriters,
-  pickDailyBlank, pickDailyPassage, readDaily, recordDailyFinish, resolveDailyDate, updateDailyPassage, type DailyRun,
+  clearDailyCheckpoint, pickDailyBlank, pickDailyPassage, readDaily, readDailyCheckpoint,
+  recordDailyFinish, resolveDailyDate, saveDailyCheckpoint, updateDailyPassage, type DailyRun,
 } from '../utils/daily';
 import { feelAt } from '../utils/feel';
 import { markInteractiveReady } from '../utils/interactiveReady';
@@ -82,13 +83,20 @@ function DailyEntry({ today, hash, quotes, onFinishDay }: {
 }) {
   const { showStats } = useSettings();
   const [log, setLog] = useState(readDaily);
-  const [pinnedDate, pinDate] = useState<string>();
+  const [resume, setResume] = useState(() => {
+    const entry = resolveDailyDate(today, hash);
+    if (entry.kind !== 'passage') return;
+    const passage = pickDailyPassage(quotes, dailyNumber(entry.date));
+    const checkpoint = passage && readDailyCheckpoint(entry.date, passage);
+    return checkpoint && (!!log[entry.date]?.passage === checkpoint.practice) ? checkpoint : undefined;
+  });
+  const [pinnedDate, pinDate] = useState(resume?.date);
   const selected = resolveDailyDate(today, hash, pinnedDate);
   const date = selected.kind === 'passage' ? selected.date : today;
   const number = dailyNumber(date);
   const start = () => pinDate(date);
-  const [practice, setPractice] = useState(false);
-  const [plainDate, setPlainDate] = useState<string>();
+  const [practice, setPractice] = useState(resume?.practice ?? false);
+  const [plainDate, setPlainDate] = useState(resume?.plain ? resume.date : undefined);
   const [lastPractice, setLastPractice] = useState<DailyRun | null>(null);
   const [saved, setSaved] = useState(true);
   const [reveal, setReveal] = useState(false);
@@ -169,10 +177,12 @@ function DailyEntry({ today, hash, quotes, onFinishDay }: {
       rhythm.words.map((word, index) => index === blank?.index ? null : word.wpm),
       writers.length === 4,
       {
-        ...(run ? { unsaved: run } : {}),
+        ...(run && !saved ? { unsaved: run } : {}),
         ...(blank && blankWord ? { blank: { word: blankWord, found: blankWord.toLowerCase() === blank.word } } : {}),
       },
     );
+    clearDailyCheckpoint(date);
+    setResume(undefined);
     setSaved(next.saved);
     setLog(next.log);
     setLastPractice(next.practiceRun);
@@ -210,6 +220,9 @@ function DailyEntry({ today, hash, quotes, onFinishDay }: {
       {!resultVisible && blank && <span>Thursday · one word is missing</span>}
     </p>
   );
+  const calendar = (today > DAILY_START || resultVisible) && (
+    <DailyCalendar today={today} log={log} authors={new Map(quotes.map(quote => [quote.id, quote.author]))} showStats={showStats} />
+  );
   if (!resultVisible || !run) {
     return (
       <QuoteTyper
@@ -221,13 +234,18 @@ function DailyEntry({ today, hash, quotes, onFinishDay }: {
         daily={{
           label, practice, canGuess: writers.length === 4, onStart: start, onFinish: finish,
           ...(blank ? { blank } : {}),
+          ...(resume ? { resume } : {}),
+          ...(!practice && calendar && { archive: <details className="daily-archive">
+            <summary className="daily-action">Passage archive</summary>
+            {calendar}
+          </details> }),
+          onLeave: checkpoint => saveDailyCheckpoint(date, passage.id, plainDate === date, practice, checkpoint),
           onTypePlain: () => setPlainDate(date),
         }}
       />
     );
   }
 
-  const authors = new Map(quotes.map(quote => [quote.id, quote.author]));
   const yesterday = dailyDateKey(dailyMidnight(today, -1));
   const tomorrow = dailyMidnight(today, 1);
   const slowest = dailySlowest(run);
@@ -243,6 +261,7 @@ function DailyEntry({ today, hash, quotes, onFinishDay }: {
         ) : (
           <div className={reveal ? 'daily-reveal' : undefined}>
             <PassageCredit author={passage.author} {...(passage.source ? { source: passage.source } : {})} />
+            {reveal && run.guess === 'right' && <p className="daily-result-note">You guessed the writer.</p>}
           </div>
         )}
         {!!clues?.length && (
@@ -305,7 +324,7 @@ function DailyEntry({ today, hash, quotes, onFinishDay }: {
         {guessing && clues?.at(-1)}
       </div>
       {guessing && !saved && <p className="daily-save-note" role="status">This run could not be saved in this browser.</p>}
-      <DailyCalendar today={today} log={log} authors={authors} showStats={showStats} />
+      {calendar}
     </div>
   );
 }

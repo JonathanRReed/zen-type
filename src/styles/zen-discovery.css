@@ -16,7 +16,7 @@
     font-size: 1rem;
   }
 
-  .zen-prompt-completion {
+  .zen-prompt-completion:has(p, button) {
     margin-top: 0.5rem;
   }
 

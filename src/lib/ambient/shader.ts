@@ -532,7 +532,8 @@ void main() {
     // Ocean's rings are foam, paler than its deep accent.
     if (uTheme == 3) tint = mix(tint, vec3(0.82, 0.95, 1.0), 0.55);
     float spark = exp(-dist * dist * 600.0) * exp(-age * 8.0);
-    glow += tint * r.w * (ring * fade * ringAmt + spark * 0.45);
+    float afterglow = effect == 4.0 ? exp(-dist * dist * 280.0) * echoFade * 0.18 : 0.0;
+    glow += tint * r.w * (ring * fade * ringAmt + spark * 0.45 + afterglow);
 
     if (uTheme <= 1) {
       // A four-point flare at the origin, like a star catching.

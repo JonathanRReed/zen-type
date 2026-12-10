@@ -121,11 +121,12 @@ describe('daily passages', () => {
       expect(blank, date).toBeDefined();
       if (!blank) continue;
       const words = passage.text.split(/\s+/u);
-      expect(blank.word).toMatch(/^[a-z]{5,}$/u);
+      expect(blank.word).toMatch(/^[a-z]{3,}$/u);
       expect(blank.index).toBeGreaterThan(0);
       expect(blank.index).toBeLessThan(words.length - 1);
       expect(passage.text.slice(blank.start, blank.end)).toBe(`${words[blank.index]} `);
       expect(passage.text.slice(blank.start, blank.start + blank.word.length)).toBe(blank.word);
+      expect(passage.text.match(new RegExp(`\\b${blank.word}\\b`, 'giu'))).toHaveLength(1);
       expect(pickDailyBlank(dailyDateKey(dailyMidnight(date, DAILY_ORDER.length)), passage)).toEqual(blank);
     }
     expect(count).toBe(46);
