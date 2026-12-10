@@ -20,6 +20,15 @@ export interface Rhythm {
   offsets: number[];
 }
 
+export function phraseAroundWord(text: string, index: number): string {
+  const words = Array.from(text.matchAll(/\S+/gu));
+  if (!words[index]) return '';
+  const count = words.length <= 5 ? 3 : 5;
+  const start = Math.max(0, Math.min(index - Math.floor(count / 2), words.length - count));
+  const last = words[Math.min(start + count - 1, words.length - 1)]!;
+  return text.slice(words[start]!.index, last.index + last[0].length);
+}
+
 export function analyzeRhythm(text: string, keys: readonly TimedKey[]): Rhythm {
   const firstKeyAt = keys[0]?.at ?? 0;
   const offsets = new Array<number>(text.length).fill(0);

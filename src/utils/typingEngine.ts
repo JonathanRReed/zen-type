@@ -41,6 +41,12 @@ export const INITIAL_TYPING: TypingState = {
   lastTs: 0,
 };
 
+export function rewindTarget({ cursor, errors }: Pick<TypingState, 'cursor' | 'errors'>): number | null {
+  let target = cursor;
+  for (const index of errors) target = Math.min(target, index);
+  return target < cursor ? target : null;
+}
+
 export function typingReducer(state: TypingState, action: TypingAction, now = Date.now()): TypingState {
   switch (action.type) {
     case 'reset':
@@ -48,10 +54,7 @@ export function typingReducer(state: TypingState, action: TypingAction, now = Da
     case 'backspace': {
       if (state.complete || state.cursor === 0) return state;
       // Smart rewind: jump back to the earliest uncorrected mistake.
-      let target = state.cursor - 1;
-      for (let i = state.cursor - 1; i >= 0; i--) {
-        if (state.errors.has(i)) { target = i; break; }
-      }
+      const target = rewindTarget(state) ?? state.cursor - 1;
       const errors = new Set(state.errors);
       errors.delete(target);
       return { ...state, cursor: target, errors };

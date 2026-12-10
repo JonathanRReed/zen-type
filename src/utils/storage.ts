@@ -48,15 +48,17 @@ function getJSON<T>(key: string, fallback: T): T {
   }
 }
 
-export function setJSON(key: string, value: unknown): void {
+export function setJSON(key: string, value: unknown): boolean {
   if (!isStorageAccessible() || storagePersistenceDisabled) {
-    return;
+    return false;
   }
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch (error) {
     console.error(`Error writing ${key} to localStorage:`, error);
     markPersistenceDisabled({ key, action: 'write', error });
+    return false;
   }
 }
 
@@ -263,6 +265,7 @@ export const STORAGE_KEYS = {
   TELEMETRY: 'zt.telemetry',
   HISTORY: 'zt.history',
   HINTS: 'zt.hints',
+  KEPT: 'zt.kept',
 } as const;
 
 export const HISTORY_LIMIT = 500;
@@ -624,10 +627,29 @@ export function resetAllData(): void {
   setJSON(STORAGE_KEYS.STREAK, 0);
   if (isStorageAccessible()) {
     try { localStorage.removeItem(STORAGE_KEYS.LAST_SESSION); } catch { /* ignore */ }
+    try { localStorage.removeItem(STORAGE_KEYS.KEPT); } catch { /* ignore */ }
   }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('sessionRecorded', { detail: null }));
   }
+}
+
+export function parseKeptPassages(value: unknown): string[] {
+  return Array.isArray(value)
+    ? [...new Set(value.filter((id): id is string => typeof id === 'string' && !!id.trim()))]
+    : [];
+}
+
+export function getKeptPassages(): string[] {
+  return parseKeptPassages(getJSON<unknown>(STORAGE_KEYS.KEPT, []));
+}
+
+export function toggleKeptPassage(id: string): boolean | null {
+  if (!id.trim()) return null;
+  const kept = getKeptPassages();
+  const exists = kept.includes(id);
+  const next = exists ? kept.filter(entry => entry !== id) : [...kept, id];
+  return setJSON(STORAGE_KEYS.KEPT, next) ? !exists : null;
 }
 
 export function getHints(): Hints {

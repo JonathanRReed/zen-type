@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { buildBackup, parseBackup, restoreBackup, clearAllLocalData } from '../backup';
 import { DAILY_STORAGE_KEY, readDaily } from '../daily';
-import { updateSettings, recordSession, getHistory, getSettings, getStats, __resetStoragePersistenceStateForTests, STORAGE_KEYS } from '../storage';
+import { updateSettings, recordSession, getHistory, getSettings, getStats, getKeptPassages, resetAllData, toggleKeptPassage, __resetStoragePersistenceStateForTests, STORAGE_KEYS } from '../storage';
 import { createDraft, updateDraftBody, getAllDrafts, clearDrafts, getDraft } from '../../lib/draftStore';
 
 beforeEach(async () => {
@@ -45,6 +45,24 @@ describe('backup', () => {
     localStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify({ [key]: { prompt: 'current prompt' } }));
     await restoreBackup(backup);
     expect(readDaily()[key]).toEqual({ passage, prompt: 'current prompt' });
+  });
+
+  it('cleans the kept list and merges restored IDs in keeping order', async () => {
+    localStorage.setItem(STORAGE_KEYS.KEPT, JSON.stringify(['one', 'two', 'one', null, '  ']));
+    expect(getKeptPassages()).toEqual(['one', 'two']);
+    expect(toggleKeptPassage('one')).toBe(false);
+    expect(toggleKeptPassage('three')).toBe(true);
+    const backup = parseBackup(JSON.stringify(await buildBackup()));
+    expect(backup.kept).toEqual(['two', 'three']);
+
+    resetAllData();
+    expect(localStorage.getItem(STORAGE_KEYS.KEPT)).toBeNull();
+    expect(toggleKeptPassage('four')).toBe(true);
+    expect(toggleKeptPassage('two')).toBe(true);
+    await restoreBackup(backup);
+    expect(getKeptPassages()).toEqual(['four', 'two', 'three']);
+    await clearAllLocalData();
+    expect(getKeptPassages()).toEqual([]);
   });
 
   it('merges rather than duplicates on a second restore', async () => {

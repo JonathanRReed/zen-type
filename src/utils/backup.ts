@@ -9,6 +9,8 @@ import {
   getStats,
   getHistory,
   getHints,
+  getKeptPassages,
+  parseKeptPassages,
   saveSettings,
   setJSON,
   normalizeSettings,
@@ -43,6 +45,7 @@ export interface Backup {
   drafts: Draft[];
   draftPrefs: DraftPrefs;
   daily?: DailyLog;
+  kept?: string[];
 }
 
 export interface RestoreSummary {
@@ -63,6 +66,7 @@ export async function buildBackup(): Promise<Backup> {
     drafts: await exportDrafts(),
     draftPrefs: getDraftPrefs(),
     daily: readDaily(),
+    kept: getKeptPassages(),
   };
 }
 
@@ -114,6 +118,7 @@ export function parseBackup(text: string): Backup {
     hints: isRecord(data.hints) ? (data.hints as Hints) : {},
     drafts,
     ...(isRecord(data.daily) ? { daily: parseDailyLog(data.daily) } : {}),
+    ...(Array.isArray(data.kept) ? { kept: parseKeptPassages(data.kept) } : {}),
     draftPrefs: isRecord(data.draftPrefs) ? ({ ...getDraftPrefs(), ...(data.draftPrefs as Partial<DraftPrefs>) }) : getDraftPrefs(),
   };
 }
@@ -132,6 +137,9 @@ export async function restoreBackup(backup: Backup): Promise<RestoreSummary> {
 
   setJSON(STORAGE_KEYS.STATS, backup.stats);
   setJSON(STORAGE_KEYS.HINTS, { ...getHints(), ...backup.hints });
+  if (backup.kept?.length) {
+    setJSON(STORAGE_KEYS.KEPT, [...new Set([...getKeptPassages(), ...backup.kept])]);
+  }
   if (backup.daily) {
     const daily = readDaily();
     for (const [key, entry] of Object.entries(backup.daily)) {
