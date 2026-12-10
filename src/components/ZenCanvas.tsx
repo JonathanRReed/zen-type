@@ -445,7 +445,11 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     if (!st.startedAt) st.startedAt = Date.now();
     st.words += 1;
     st.chars += word.length;
-    if (ZEN_MILESTONES.includes(st.words)) setMilestone(st.words);
+    if (ZEN_MILESTONES.includes(st.words)) {
+      setMilestone(st.words);
+      // Let the tally agree with the note on the next frame, not a second later.
+      lastStatsEmitRef.current = 0;
+    }
 
     markDraftDirty();
   }, [spawnToken, markDraftDirty, ensureDraftInitialized, pulseInput]);
