@@ -13,7 +13,11 @@ export type StorageFailureDetail = {
 let storagePersistenceDisabled = false;
 
 const isStorageAccessible = (): boolean => {
-  return typeof window !== 'undefined' && typeof localStorage !== 'undefined';
+  try {
+    return typeof window !== 'undefined' && typeof localStorage !== 'undefined';
+  } catch {
+    return false;
+  }
 };
 
 const notifyStorageFailure = (detail: StorageFailureDetail) => {

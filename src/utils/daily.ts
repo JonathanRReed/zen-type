@@ -1,5 +1,7 @@
 import { DAILY_ORDER } from './daily-order';
 import type { Quote } from './quotes';
+import { buildRhythmGrid } from './rhythm';
+import { recordSession, type SessionSummary } from './storage';
 
 export const DAILY_STORAGE_KEY = 'zt.daily';
 export const DAILY_START = '2026-12-10';
@@ -14,11 +16,18 @@ export interface DailyRun {
   accuracy: number;
   seconds: number;
   guess: DailyGuess;
-  rhythm: number[];
+  rhythm: string | number[];
   practice: number;
+  playedLate?: boolean;
+  finishedAt?: string;
+  finishedOn?: string;
 }
 
 export type DailyLog = Record<string, { passage?: DailyRun; prompt?: unknown }>;
+
+type DailyDate =
+  | { kind: 'passage' | 'future'; date: string }
+  | { kind: 'invalid' | 'before-launch' };
 
 export function dailyDateKey(date = new Date()): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -34,6 +43,21 @@ export function dailyNumber(key: string): number {
   // Compare civil dates on a UTC calendar so a short or long local day
   // can't shift the passage number.
   return (Date.parse(key) - Date.parse(DAILY_START)) / DAY_MS + 1;
+}
+
+export function parseDailyHash(hash: string): string | null {
+  if (!/^#\d{4}-\d{2}-\d{2}$/u.test(hash)) return null;
+  const key = hash.slice(1);
+  const date = new Date(key);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === key ? key : null;
+}
+
+export function resolveDailyDate(today: string, hash: string, pinned?: string): DailyDate {
+  if (pinned) return { kind: 'passage', date: pinned };
+  const date = hash && hash !== '#app' ? parseDailyHash(hash) : today;
+  if (!date) return { kind: 'invalid' };
+  if (date < DAILY_START) return { kind: 'before-launch' };
+  return { kind: date > today ? 'future' : 'passage', date };
 }
 
 export function pickDailyPassage(quotes: readonly Quote[], number: number): Quote | undefined {
@@ -77,7 +101,8 @@ function isDailyRun(value: unknown): value is DailyRun {
     isNumber(value.wpm) && isNumber(value.accuracy) && value.accuracy <= 100 &&
     isNumber(value.seconds) && isNumber(value.practice) &&
     (value.guess === null || value.guess === 'right' || value.guess === 'wrong' || value.guess === 'skipped') &&
-    Array.isArray(value.rhythm) && value.rhythm.every(isNumber);
+    (typeof value.rhythm === 'string' ? /^[▁▄█·]{10}$/u.test(value.rhythm) :
+      Array.isArray(value.rhythm) && value.rhythm.every(isNumber));
 }
 
 export function parseDailyLog(value: unknown): DailyLog {
@@ -99,39 +124,71 @@ export function readDaily(): DailyLog {
   }
 }
 
-export function updateDailyPassage(
+export async function updateDailyPassage(
   key: string,
   update: (previous: DailyRun | undefined) => DailyRun,
   unsaved?: DailyRun,
-): { log: DailyLog; saved: boolean } {
-  const log = readDaily();
-  const entry = log[key];
-  const passage = update(entry?.passage ?? unsaved);
-  log[key] = { ...entry, passage };
+): Promise<{ log: DailyLog; saved: boolean }> {
+  const write = () => {
+    const log = readDaily();
+    const entry = log[key];
+    const passage = update(entry?.passage ?? unsaved);
+    log[key] = { ...entry, passage };
+    try {
+      localStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify(log));
+      return { log, saved: true };
+    } catch {
+      return { log, saved: false };
+    }
+  };
+  // Lock the whole log because both the run and the guess update a shared key.
   try {
-    localStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify(log));
-    return { log, saved: true };
-  } catch {
-    return { log, saved: false };
+    if (typeof navigator !== 'undefined' && navigator.locks) {
+      return await navigator.locks.request(DAILY_STORAGE_KEY, write);
+    }
+  } catch (error) {
+    if (!(error instanceof DOMException) || error.name !== 'SecurityError') throw error;
   }
+  return write();
 }
 
-const BLOCKS = '▁▂▃▄▅▆▇█';
+export async function recordDailyFinish(
+  date: string,
+  summary: SessionSummary & { quoteId: string },
+  speeds: readonly (number | null)[],
+  canGuess: boolean,
+  unsaved?: DailyRun,
+): Promise<{ log: DailyLog; saved: boolean; practiceRun: DailyRun | null }> {
+  const attempt: DailyRun = {
+    id: summary.quoteId,
+    wpm: summary.wpm ?? 0,
+    accuracy: summary.accuracy ?? 100,
+    seconds: Math.max(0, (summary.endedAt.getTime() - summary.startedAt.getTime()) / 1000),
+    guess: canGuess ? null : 'skipped',
+    rhythm: buildRhythmGrid(speeds),
+    practice: 0,
+    playedLate: date < dailyDateKey(summary.startedAt),
+    finishedAt: summary.endedAt.toISOString(),
+    finishedOn: dailyDateKey(summary.endedAt),
+  };
+  let practiceRun: DailyRun | null = null;
+  const saved = await updateDailyPassage(date, previous => {
+    if (!previous) return attempt;
+    practiceRun = attempt;
+    return { ...previous, practice: previous.practice + 1 };
+  }, unsaved);
+  try { recordSession(summary); } catch (error) { console.error('Failed to record daily session', error); }
+  return { ...saved, practiceRun };
+}
 
-export function formatDailyShare(number: number, run: DailyRun): string {
-  const count = Math.min(12, run.rhythm.length);
-  const bins = Array.from({ length: count }, (_, i) => {
-    const group = run.rhythm.slice(Math.floor(i * run.rhythm.length / count), Math.floor((i + 1) * run.rhythm.length / count));
-    return group.reduce((sum, speed) => sum + speed, 0) / group.length;
-  });
-  const low = Math.min(...bins);
-  const span = Math.max(...bins) - low;
-  const rhythm = bins.map(speed => BLOCKS[span ? Math.round(7 * (speed - low) / span) : 3]).join('');
-  const guess = run.guess === 'right' ? ', writer guessed' : run.guess === 'wrong' ? ', writer revealed' : '';
+export function formatDailyShare(date: string, run: DailyRun, includeSpeed = false): string {
+  const grid = typeof run.rhythm === 'string' ? run.rhythm : buildRhythmGrid(run.rhythm);
   return [
-    `Zen Typer daily No. ${number}`,
-    `${run.wpm} wpm, ${run.accuracy}%${guess}`,
-    rhythm,
-    'zentype.jonathanrreed.com/daily',
+    `Zen Typer · Daily Passage No. ${dailyNumber(date)} · ${date}`,
+    [...grid.slice(0, 5)].join(' '),
+    [...grid.slice(5)].join(' '),
+    includeSpeed ? `${run.wpm} wpm, ${run.accuracy}%` : '',
+    run.guess === 'right' ? 'Writer guessed' : '',
+    `https://zentype.jonathanrreed.com/daily/#${date}`,
   ].filter(Boolean).join('\n');
 }

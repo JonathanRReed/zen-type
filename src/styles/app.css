@@ -127,7 +127,7 @@
     color: var(--ink);
   }
 
-  /* One underline for both tabs. SiteHeader moves it with a transform. */
+  /* SiteHeader slides the underline between modes with a transform. */
   .modes-line {
     position: absolute;
     left: 0;

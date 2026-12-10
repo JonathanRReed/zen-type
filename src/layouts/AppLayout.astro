@@ -30,7 +30,7 @@ const { seo, mode, heading, daily } = Astro.props;
 		<a href="#app" class="skip-link">Skip to typing</a>
 		<main id="app" tabindex="-1" class="stage" data-mode={mode} data-daily={daily ? "" : undefined}>
 			<h1 class="sr-only">{heading}</h1>
-			<SiteHeader client:only="react" mode={mode} />
+			<SiteHeader client:only="react" mode={daily ? "daily" : mode} />
 			<div class="theme-layer" aria-hidden="true"></div>
 			<!-- Keep WebGL startup out of the typing islands' initial hydration. -->
 			<AmbientLayer client:idle transition:persist="ambient" />
@@ -39,7 +39,7 @@ const { seo, mode, heading, daily } = Astro.props;
 
 			<StatsBar client:only="react" mode={mode} />
 			<SiteFooter mode={mode} />
-			<AppOverlays client:only="react" mode={mode} />
+			<AppOverlays client:only="react" mode={mode} daily={!!daily} />
 		</main>
 
 		<slot name="notes" />
