@@ -2,6 +2,8 @@
 import PageLayout from "../layouts/PageLayout.astro";
 
 const siteUrl = "https://zentype.jonathanrreed.com";
+// A real line from the shelf, chosen because it is about going back.
+const line = "Half the walk is but retracing our steps.";
 ---
 
 <PageLayout
@@ -17,12 +19,86 @@ const siteUrl = "https://zentype.jonathanrreed.com";
 	}}
 >
 	<p slot="lede" class="prose-lede">
-		There is nothing to type here. The quote test and the free-flow canvas are both one step away.
+		<span class="lost-number">404</span>
+		There is nothing at this address. Type the line below to walk home, or skip ahead with the link.
 	</p>
 
-	<div class="prose-links">
-		<a class="btn btn-primary" href="/">Mindful typing test</a>
-		<a class="btn btn-outline" href="/quote/">Quote typing test</a>
-		<a class="btn btn-outline" href="/zen/">Free-flow typing practice</a>
+	<div class="lost">
+		<div class="lost-passage">
+			<p class="lost-line">{line}</p>
+			<!-- Shown by the script, so without JavaScript there is no dead field. -->
+			<input
+				class="lost-input"
+				type="text"
+				hidden
+				maxlength={line.length}
+				aria-label={`Type this line to go home: ${line}`}
+				autocapitalize="off"
+				autocomplete="off"
+				autocorrect="off"
+				spellcheck="false"
+				enterkeyhint="go"
+			/>
+		</div>
+		<p class="lost-credit">Henry David Thoreau, <cite>Walking</cite>, 1862</p>
+		<div class="lost-walk">
+			<span class="lost-track" aria-hidden="true"><i></i></span>
+			<a class="btn btn-outline" href="/">Mindful typing test</a>
+		</div>
+		<p class="lost-status" role="status"></p>
+		<p class="lost-else">
+			Or go to the <a href="/quote/">quote typing test</a> or the <a href="/zen/">free-flow typing practice</a>.
+		</p>
 	</div>
 </PageLayout>
+
+<script>
+	const root = document.querySelector<HTMLElement>(".lost");
+	const input = root?.querySelector<HTMLInputElement>(".lost-input");
+	const text = root?.querySelector<HTMLElement>(".lost-line");
+	const bar = root?.querySelector<HTMLElement>(".lost-track > i");
+	const home = root?.querySelector<HTMLAnchorElement>(".lost-walk a");
+	const status = root?.querySelector<HTMLElement>(".lost-status");
+
+	if (root && input && text && bar && home && status) {
+		const line = text.textContent ?? "";
+		const chars = [...line].map((char) => {
+			const span = document.createElement("span");
+			span.textContent = char;
+			return span;
+		});
+		text.replaceChildren(...chars);
+		// The field's label already carries the line.
+		text.setAttribute("aria-hidden", "true");
+		input.hidden = false;
+
+		const draw = () => {
+			// Phones like to cap the first letter, so case is forgiven.
+			const typed = input.value;
+			let correct = 0;
+			let clean = true;
+			chars.forEach((span, i) => {
+				const hit = i < typed.length && typed.charAt(i).toLowerCase() === line.charAt(i).toLowerCase();
+				span.className = i < typed.length ? (hit ? "is-done" : "is-miss") : i === typed.length ? "is-next" : "";
+				clean &&= hit;
+				if (clean) correct = i + 1;
+			});
+			bar.style.transform = `scaleX(${correct / line.length})`;
+			const done = correct === line.length;
+			root.toggleAttribute("data-done", done);
+			home.classList.toggle("is-home", done);
+			status.textContent = done ? "You made it. Press Enter to go home." : "";
+		};
+
+		input.addEventListener("input", draw);
+		input.addEventListener("keydown", (event) => {
+			if (event.key === "Enter" && root.hasAttribute("data-done")) home.click();
+		});
+		// Typing anywhere on the page starts the walk. Space still scrolls.
+		document.addEventListener("keydown", (event) => {
+			if (event.target !== document.body || event.metaKey || event.ctrlKey || event.altKey) return;
+			if (event.key.length === 1 && event.key !== " ") input.focus();
+		});
+		draw();
+	}
+</script>
