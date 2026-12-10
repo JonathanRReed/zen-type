@@ -1,0 +1,322 @@
+/* ==========================================================================
+   Feel, for the chrome: everything around the passage answers the hand.
+
+   Pressable things go down under a press and come back. Icons act once, on
+   the action. Keycaps move with the real keys (src/utils/keycaps.ts). Motion
+   is transform, opacity and stroke-dashoffset, and the block at the end holds
+   it all still under html[data-motion='off'].
+   ========================================================================== */
+
+@layer components {
+  /* ---------- press ------------------------------------------------------- */
+
+  /* Release eases back; the press itself is nearly immediate (below). */
+  .act {
+    transition: color 0.2s var(--ease-out), background-color 0.2s var(--ease-out), transform 0.16s var(--ease-out);
+  }
+
+  .btn {
+    transition: color 0.2s var(--ease-out), background-color 0.2s var(--ease-out), border-color 0.2s var(--ease-out), transform 0.16s var(--ease-out);
+  }
+
+  .chip {
+    transition: color 0.15s var(--ease-out), background-color 0.15s var(--ease-out), border-color 0.15s var(--ease-out), transform 0.16s var(--ease-out);
+  }
+
+  .theme-option,
+  .theme-swatch {
+    transition: color 0.15s var(--ease-out), background-color 0.15s var(--ease-out), transform 0.16s var(--ease-out);
+  }
+
+  .tab,
+  .sheet-close,
+  .notice-close,
+  .first-run-hint button,
+  .link-button,
+  .wordmark,
+  .modes a,
+  .hint,
+  .foot-links a {
+    transition: color 0.2s var(--ease-out), background-color 0.2s var(--ease-out), transform 0.16s var(--ease-out);
+  }
+
+  .act:active,
+  .btn:active,
+  .chip:active,
+  .tab:active,
+  .modes a:active,
+  .wordmark:active,
+  .link-button:active,
+  .hint:active,
+  .foot-links a:active {
+    transform: scale(0.96);
+    transition-duration: 0.1s;
+  }
+
+  .sheet-close:active,
+  .notice-close:active,
+  .first-run-hint button:active {
+    transform: scale(0.9);
+    transition-duration: 0.1s;
+  }
+
+  /* Wide things give less, so the edges do not travel far. */
+  .btn-block:active,
+  .theme-option:active,
+  .theme-swatch:active {
+    transform: scale(0.98);
+    transition-duration: 0.1s;
+  }
+
+  .menu-row:active {
+    background: var(--ink-wash);
+  }
+
+  .menu-row:active > span {
+    transform: translateX(0.35rem) scale(0.97);
+    transform-origin: left center;
+    transition-duration: 0.1s;
+  }
+
+  /* ---------- the mark ---------------------------------------------------- */
+
+  .mark-bar {
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: transform 0.2s var(--ease-spring);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .wordmark:hover .mark-bar {
+      transform: translateY(-2px);
+    }
+
+    .wordmark:hover .mark-bar:nth-of-type(2) { transition-delay: 35ms; }
+    .wordmark:hover .mark-bar:nth-of-type(3) { transition-delay: 70ms; }
+    .wordmark:hover .mark-bar:nth-of-type(4) { transition-delay: 105ms; }
+  }
+
+  /* Pressed, the four keys squash toward the middle line. */
+  .wordmark:active .mark-bar {
+    transform: translateY(1.5px) scale(1.08, 0.7);
+    transition-delay: 0ms;
+    transition-duration: 0.1s;
+  }
+
+  .wordmark:active .mark-bar:nth-of-type(n + 3) {
+    transform: translateY(-1.5px) scale(1.08, 0.7);
+  }
+
+  /* ---------- mode underline ---------------------------------------------- */
+
+  .modes-line[data-live] {
+    transition: transform 0.28s var(--ease-spring), opacity 0.2s var(--ease-out);
+  }
+
+  /* Fainter while it only shows where a click would go. */
+  .modes-line[data-preview] {
+    opacity: 0.55;
+  }
+
+  /* ---------- icons ------------------------------------------------------- */
+
+  .act-sound[data-changed] .stroke-in {
+    stroke-dasharray: 1;
+    animation: stroke-in 0.2s var(--ease-out) both;
+  }
+
+  .act-sound[data-changed] .stroke-in-2 {
+    animation-delay: 90ms;
+  }
+
+  @keyframes stroke-in {
+    /* A round cap paints a dot on a dash of no length, so start unseen. */
+    from { stroke-dashoffset: 1; opacity: 0; }
+    1% { opacity: 1; }
+    to { stroke-dashoffset: 0; }
+  }
+
+  .act-menu path {
+    transition: transform 0.18s var(--ease-spring);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .act-menu:hover .menu-line-top { transform: translateY(-1.5px); }
+    .act-menu:hover .menu-line-bottom { transform: translateY(1.5px); }
+  }
+
+  /* ---------- greeting ---------------------------------------------------- */
+
+  .first-run-hint > span {
+    text-wrap: balance;
+  }
+
+  /* ---------- theme menu -------------------------------------------------- */
+
+  .theme-option .swatch,
+  .theme-swatch .swatch {
+    transition: transform 0.18s var(--ease-spring);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .theme-option:hover .swatch,
+    .theme-swatch:hover .swatch {
+      transform: scale(1.18);
+    }
+  }
+
+  .theme-option:focus-visible .swatch {
+    transform: scale(1.18);
+  }
+
+  .theme-option[data-picked] .theme-option-check {
+    animation: check-settle 0.26s var(--ease-out) both;
+  }
+
+  @keyframes check-settle {
+    from { opacity: 0; transform: scale(0.6); }
+    60% { opacity: 1; transform: scale(1.25); }
+    to { opacity: 1; transform: none; }
+  }
+
+  /* ---------- footer ------------------------------------------------------ */
+
+  .hint {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.35rem 0;
+    border-radius: 0.35rem;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  .foot-links a {
+    position: relative;
+    display: inline-block;
+    border-radius: 0.35rem;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .hint:hover {
+      color: var(--ink);
+    }
+
+    .hint:hover kbd:not([data-down]) {
+      transform: translateY(-1px);
+      box-shadow: 0 3px 0 color-mix(in oklab, currentColor 24%, transparent);
+    }
+
+    .foot-links a:hover:not(:active) {
+      transform: translateY(-1px);
+    }
+  }
+
+  /* A finger needs 44px even where the words are small. */
+  @media (pointer: coarse) {
+    .foot-links a::after,
+    .hint::after,
+    .first-run-hint button::after {
+      content: '';
+      position: absolute;
+      inset: min(0px, (100% - 44px) / 2) -0.4rem;
+    }
+
+    .first-run-hint button {
+      position: relative;
+    }
+  }
+
+  /* ---------- keycaps ----------------------------------------------------- */
+
+  /* A keycap that answers to a key has a lip under it, and loses most of it
+     when the key goes down. */
+  kbd[data-key] {
+    box-shadow: 0 2px 0 color-mix(in oklab, currentColor 24%, transparent);
+    transition: transform 0.14s var(--ease-out), box-shadow 0.14s var(--ease-out), background-color 0.14s var(--ease-out);
+  }
+
+  kbd[data-key][data-down],
+  .hint:active kbd[data-key],
+  .menu-row:active kbd[data-key],
+  .btn:active kbd[data-key] {
+    transform: translateY(1.5px);
+    box-shadow: 0 0 0 color-mix(in oklab, currentColor 24%, transparent);
+    background: color-mix(in oklab, currentColor 16%, transparent);
+    transition-duration: 0.04s;
+  }
+
+  /* ---------- controls ---------------------------------------------------- */
+
+  @media (hover: hover) and (pointer: fine) {
+    .switch:hover:not(:checked):not(:disabled) {
+      background: color-mix(in oklab, var(--ink) 27%, transparent);
+    }
+  }
+
+  /* ---------- still ------------------------------------------------------- */
+
+  /* Same answers, nothing travels: a press dims instead of shrinking, and a
+     keycap still changes shade and loses its lip. */
+  html[data-motion='off'] :is(.act, .btn, .chip, .tab, .theme-option, .theme-swatch, .sheet-close, .notice-close, .first-run-hint button, .link-button, .wordmark, .modes a, .hint, .foot-links a) {
+    transition-property: color, background-color, border-color;
+  }
+
+  html[data-motion='off'] :is(.act, .btn, .chip, .tab, .theme-option, .theme-swatch, .sheet-close, .notice-close, .first-run-hint button, .link-button, .wordmark, .modes a, .hint, .foot-links a):active {
+    transform: none;
+    opacity: 0.7;
+  }
+
+  html[data-motion='off'] :is(.mark-bar, .act-menu path, .menu-row > span, .swatch, .hint kbd),
+  html[data-motion='off'] .wordmark:hover .mark-bar,
+  html[data-motion='off'] .wordmark:active .mark-bar,
+  html[data-motion='off'] .act-menu:hover path,
+  html[data-motion='off'] .menu-row:hover > span,
+  html[data-motion='off'] .menu-row:active > span,
+  html[data-motion='off'] .theme-option:hover .swatch,
+  html[data-motion='off'] .theme-option:focus-visible .swatch,
+  html[data-motion='off'] .theme-swatch:hover .swatch,
+  html[data-motion='off'] .hint:hover kbd,
+  html[data-motion='off'] .foot-links a:hover,
+  html[data-motion='off'] kbd[data-key][data-down],
+  html[data-motion='off'] :is(.hint, .menu-row, .btn):active kbd[data-key] {
+    transform: none;
+    transition: none;
+  }
+
+  html[data-motion='off'] .modes-line,
+  html[data-motion='off'] kbd[data-key] {
+    transition: none;
+  }
+
+  html[data-motion='off'] .act-sound .stroke-in,
+  html[data-motion='off'] .theme-option .theme-option-check {
+    animation: none;
+  }
+
+  html[data-motion='off'] .switch::before {
+    transition: none;
+  }
+
+  html[data-motion='off'] .switch:active::before {
+    transform: none;
+  }
+
+  html[data-motion='off'] .switch:checked::before,
+  html[data-motion='off'] .switch:checked:active::before {
+    transform: translateX(1.125rem);
+  }
+
+  html[data-motion='off'] .range::-webkit-slider-thumb,
+  html[data-motion='off'] .range:active::-webkit-slider-thumb {
+    transform: none;
+    transition: none;
+  }
+
+  html[data-motion='off'] .range::-moz-range-thumb,
+  html[data-motion='off'] .range:active::-moz-range-thumb {
+    transform: none;
+    transition: none;
+  }
+}
