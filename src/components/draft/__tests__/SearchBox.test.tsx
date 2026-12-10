@@ -19,7 +19,7 @@ afterEach(() => {
 function surface(isOpen: boolean) {
   return <>
     <textarea aria-label="Draft editor" defaultValue="First target" />
-    <SearchBox isOpen={isOpen} onClose={() => root.render(surface(false))}
+    <SearchBox query="" caseSensitive={false} isOpen={isOpen} onClose={() => root.render(surface(false))}
       onSearch={() => {}} onNext={() => {}} onPrevious={() => {}}
       currentMatch={0} totalMatches={0} />
   </>;

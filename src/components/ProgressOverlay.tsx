@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { getHistory, getStats, getStreak, getPracticeDays, type SessionRecord } from '../utils/storage';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { getHistory, getStats, getStreak, getPracticeDays, HISTORY_LIMIT, type SessionRecord } from '../utils/storage';
 import { useSettings } from '../hooks/useSettings';
 import { useModal } from '../hooks/useModal';
 import { markInteractiveReady } from '../utils/interactiveReady';
@@ -109,6 +109,8 @@ function Sparkline({ values, best }: { values: number[]; best?: number }) {
   );
 }
 
+let progressScroll = 0;
+
 const ProgressBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const settings = useSettings();
   const quiet = !settings.showStats;
@@ -154,28 +156,53 @@ const ProgressBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     };
   }, [tick]);
 
-  useModal(backdropRef, onClose);
-  useEffect(() => {
-    cardRef.current?.focus();
+  const close = useCallback(() => {
+    if (cardRef.current) progressScroll = cardRef.current.scrollTop;
+    onClose();
+  }, [onClose]);
+
+  useModal(backdropRef, close);
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    card?.focus({ preventScroll: true });
+    if (card) card.scrollTop = progressScroll;
   }, []);
 
   const maxWords = Math.max(1, ...data.grid.weeks.flat().map(c => c.words));
   const empty = data.history.length === 0;
 
   return (
-    <div ref={backdropRef} className="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="progress-title">
-      <div className="overlay-dismiss" aria-hidden="true" onClick={onClose} />
-      <div ref={cardRef} tabIndex={-1} className="overlay-card sheet sheet-lg">
+    <div
+      ref={backdropRef}
+      className="overlay-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="progress-title"
+      onKeyDownCapture={event => {
+        // The sheet can receive focus before useModal attaches its listener.
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }}
+    >
+      <div className="overlay-dismiss" aria-hidden="true" onClick={close} />
+      <div
+        ref={cardRef}
+        tabIndex={-1}
+        className="overlay-card sheet sheet-lg progress-sheet"
+        onScroll={event => { progressScroll = event.currentTarget.scrollTop; }}
+      >
         <div className="sheet-head">
           <h2 id="progress-title" className="sheet-title">Progress</h2>
-          <button type="button" className="sheet-close" onClick={onClose} aria-label="Close progress">
+          <button type="button" className="sheet-close" onClick={close} aria-label="Close progress">
             <IconClose />
           </button>
         </div>
 
         {empty ? (
           <p className="sheet-lede">
-            Nothing here yet. Finish a quote or write for a while in Zen mode, and this fills in. Everything stays in this browser.
+            Nothing here yet. Finish a quote or write in Zen mode to see your progress.
           </p>
         ) : (
           <>
@@ -189,11 +216,11 @@ const ProgressBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                 <dd className="is-streak">{data.streak}</dd>
               </div>
               <div>
-                <dt>Words</dt>
+                <dt>Lifetime words</dt>
                 <dd>{data.stats.totalWords.toLocaleString()}</dd>
               </div>
               <div>
-                <dt>Time</dt>
+                <dt>Time in history</dt>
                 <dd>{formatDuration(data.totalTime)}</dd>
               </div>
             </dl>
@@ -244,7 +271,7 @@ const ProgressBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
                     {data.avgWpm > data.earlierWpm
                       ? `Up ${data.avgWpm - data.earlierWpm} from the thirty before.`
                       : data.avgWpm < data.earlierWpm
-                        ? `Down ${data.earlierWpm - data.avgWpm} from the thirty before. Speed comes and goes; accuracy is the thing to hold.`
+                        ? `Down ${data.earlierWpm - data.avgWpm} from the thirty before.`
                         : 'Level with the thirty before.'}
                   </p>
                 )}
@@ -278,11 +305,11 @@ const ProgressBody: React.FC<{ onClose: () => void }> = ({ onClose }) => {
               </ul>
             </section>
 
-            <p className="sheet-meta" style={{ marginTop: '1.25rem' }}>
-              Kept in this browser only. Back it up from Settings if you want to take it with you.
-            </p>
           </>
         )}
+        <p className="sheet-meta progress-limit">
+          This browser keeps the latest {HISTORY_LIMIT} sessions. You can make a backup in Settings.
+        </p>
       </div>
     </div>
   );

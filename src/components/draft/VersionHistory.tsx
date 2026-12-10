@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { diffLines } from 'diff';
-import type { DraftSnapshot } from '../../lib/draftStore';
+import { DRAFT_SNAPSHOT_LIMIT, type DraftSnapshot } from '../../lib/draftStore';
 import { computeTextMetrics } from '../../lib/textMetrics';
 import { useModal } from '../../hooks/useModal';
 import { IconClose } from '../icons';
@@ -9,8 +9,7 @@ interface VersionHistoryProps {
   isOpen: boolean;
   onClose: () => void;
   snapshots: DraftSnapshot[];
-  currentBody: string;
-  onRestore: (snapshotId: string) => void;
+  onRestore: (snapshotId: string) => void | Promise<void>;
 }
 
 const formatTimestamp = (ts: number) => {
@@ -28,13 +27,12 @@ const VersionHistory: React.FC<VersionHistoryProps> = ({
   isOpen,
   onClose,
   snapshots,
-  currentBody: _currentBody,
   onRestore,
 }) => {
-  const [selectedSnapshot, setSelectedSnapshot] = useState<DraftSnapshot | null>(null);
+  const [restoring, setRestoring] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const confirmRef = useRef<HTMLButtonElement>(null);
   useModal(backdropRef, onClose, isOpen);
 
   // Line diffs are deferred while the panel is closed, then reused across
@@ -64,53 +62,40 @@ const VersionHistory: React.FC<VersionHistoryProps> = ({
     if (isOpen) closeRef.current?.focus();
   }, [isOpen]);
 
-  useEffect(() => {
-    if (selectedSnapshot) confirmRef.current?.focus();
-  }, [selectedSnapshot]);
-
   if (!isOpen) return null;
 
-  const confirmRestore = () => {
-    if (selectedSnapshot) {
-      onRestore(selectedSnapshot.id);
-      setSelectedSnapshot(null);
+  const restore = async (id: string) => {
+    if (restoring) return;
+    setRestoring(id);
+    setFailed(null);
+    try {
+      await onRestore(id);
       onClose();
+    } catch {
+      setRestoring(null);
+      setFailed(id);
     }
   };
 
   return (
     <div ref={backdropRef} className="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="draft-history-title">
       <div className="overlay-dismiss" aria-hidden="true" onClick={onClose} />
-      <div className="overlay-card sheet sheet-lg">
+      <div className="overlay-card sheet sheet-lg draft-history-sheet">
         <div className="sheet-head">
-          <h2 id="draft-history-title" className="sheet-title">
-            {selectedSnapshot ? 'Restore this version?' : 'Version history'}
-          </h2>
+          <h2 id="draft-history-title" className="sheet-title">Version history</h2>
           <button ref={closeRef} type="button" className="sheet-close" onClick={onClose} aria-label="Close version history">
             <IconClose />
           </button>
         </div>
 
-        {selectedSnapshot ? (
-          <div className="history-confirm">
-            <p className="sheet-lede">
-              The draft goes back to how it was on {formatTimestamp(selectedSnapshot.ts)}. What is on the page now is kept as a version first, so you can come back to it.
-            </p>
-            <p className="history-excerpt">{excerpt(selectedSnapshot.body)}</p>
-            <div className="sheet-foot">
-              <div className="sheet-actions">
-                <button type="button" className="btn" onClick={() => setSelectedSnapshot(null)}>Cancel</button>
-                <button ref={confirmRef} type="button" className="btn btn-primary" onClick={confirmRestore}>Restore</button>
-              </div>
-            </div>
-          </div>
-        ) : snapshotItems.length === 0 ? (
+        {snapshotItems.length === 0 ? (
           <p className="sheet-lede">
             No versions yet. One is kept every two minutes while you write, and whenever you press Ctrl+S (Cmd+S on a Mac).
           </p>
         ) : (
           <>
-            <p className="sheet-lede">Kept every two minutes while you write, and whenever you press Ctrl+S. The newest is first.</p>
+            <p className="sheet-lede">Keeps up to {DRAFT_SNAPSHOT_LIMIT} versions. Restoring keeps your current text as a version.</p>
+            {failed && <p role="alert" className="sheet-meta">Could not restore this version. Your current text is still open.</p>}
             <ul className="history-list">
               {snapshotItems.map(({ snapshot, addedLines, removedLines, words }) => {
                 return (
@@ -127,10 +112,11 @@ const VersionHistory: React.FC<VersionHistoryProps> = ({
                     <button
                       type="button"
                       className="btn btn-outline"
-                      onClick={() => setSelectedSnapshot(snapshot)}
+                      disabled={!!restoring}
+                      onClick={() => void restore(snapshot.id)}
                       aria-label={`Restore the version from ${formatTimestamp(snapshot.ts)}`}
                     >
-                      Restore
+                      {restoring === snapshot.id ? 'Restoring…' : failed === snapshot.id ? 'Retry' : 'Restore'}
                     </button>
                     {snapshot.body.trim() && <p className="history-excerpt">{excerpt(snapshot.body)}</p>}
                   </li>

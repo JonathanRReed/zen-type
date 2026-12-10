@@ -13,20 +13,22 @@ export const AboutPanel: React.FC<AboutPanelProps> = ({ onClose }) => (
         <IconBack />
       </button>
     </div>
-    <div className="sheet-prose">
+    <div className="sheet-prose overlay-about">
       <p>
-        Zen Typer is a small typing app with two modes. Quote mode gives you one short passage from an old book at a
-        time, with words per minute and accuracy at the end. Zen mode is a blank page: every word you finish drifts
-        up and away, and what you wrote is kept as a draft.
+        In Quote mode, type a passage and see your speed and accuracy. In Zen mode, words drift away as you write.
+        You can find what you wrote in Notes and drafts.
       </p>
       <p>
-        Everything runs in your browser. There is no account, and nothing you type is sent anywhere.
+        Your history, settings, and drafts stay in this browser.
       </p>
       <p>
         Made by <a href="https://jonathanrreed.com" target="_blank" rel="noopener noreferrer">Jonathan R. Reed</a>.
-        There is more on the <a href="/about/">about page</a>, release notes in <a href="/whats-new/">what&apos;s new</a>,
-        and a way to <a href="/contact/">get in touch</a>.
       </p>
+      <nav aria-label="About Zen Typer">
+        <a href="/about/">About Zen Typer</a>
+        <a href="/whats-new/">Release notes</a>
+        <a href="/contact/">Contact</a>
+      </nav>
     </div>
   </>
 );

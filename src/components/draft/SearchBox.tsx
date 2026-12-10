@@ -1,9 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { IconChevronDown, IconChevronUp, IconClose } from '../icons';
 
 interface SearchBoxProps {
   isOpen: boolean;
   onClose: () => void;
+  query: string;
+  caseSensitive: boolean;
   onSearch: (query: string, caseSensitive: boolean) => void;
   onNext: () => void;
   onPrevious: () => void;
@@ -16,14 +18,14 @@ interface SearchBoxProps {
 const SearchBox: React.FC<SearchBoxProps> = ({
   isOpen,
   onClose,
+  query,
+  caseSensitive,
   onSearch,
   onNext,
   onPrevious,
   currentMatch,
   totalMatches,
 }) => {
-  const [query, setQuery] = useState('');
-  const [caseSensitive, setCaseSensitive] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -41,19 +43,10 @@ const SearchBox: React.FC<SearchBoxProps> = ({
     return undefined;
   }, [isOpen]);
 
-  const handleQueryChange = (val: string) => {
-    setQuery(val);
-    onSearch(val, caseSensitive);
-  };
-
-  const handleCaseChange = (val: boolean) => {
-    setCaseSensitive(val);
-    onSearch(query, val);
-  };
-
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
       e.preventDefault();
+      if (!totalMatches) return;
       if (e.shiftKey) {
         onPrevious();
       } else {
@@ -69,9 +62,9 @@ const SearchBox: React.FC<SearchBoxProps> = ({
   if (!isOpen) return null;
 
   const status = !query.trim()
-    ? ''
+    ? 'Enter text to find a match.'
     : totalMatches === 0
-      ? 'No matches'
+      ? `No matches for “${query.trim()}”.`
       : `${currentMatch + 1} of ${totalMatches}`;
 
   return (
@@ -83,7 +76,7 @@ const SearchBox: React.FC<SearchBoxProps> = ({
           aria-label="Find in draft"
           enterKeyHint="search"
           value={query}
-          onChange={e => handleQueryChange(e.target.value)}
+          onChange={e => onSearch(e.target.value, caseSensitive)}
           onKeyDown={handleKeyDown}
           placeholder="Find in this draft"
           className="field"
@@ -118,7 +111,7 @@ const SearchBox: React.FC<SearchBoxProps> = ({
           type="button"
           className="btn btn-toggle"
           aria-pressed={caseSensitive}
-          onClick={() => handleCaseChange(!caseSensitive)}
+          onClick={() => onSearch(query, !caseSensitive)}
         >
           Match case
         </button>

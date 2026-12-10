@@ -1,7 +1,9 @@
-import React, { useState, useCallback, useRef, useId, useLayoutEffect } from 'react';
+import React, { useState, useCallback, useRef, useId, useLayoutEffect, useSyncExternalStore } from 'react';
 import {
   updateSettings,
   resetAllData,
+  STORAGE_KEYS,
+  getStoragePersistenceErrorEvent,
   FONT_OPTIONS,
   FONT_LABELS,
   DEFAULT_STATS_BAR_METRICS,
@@ -11,7 +13,8 @@ import {
   type StatsBarMetricKey,
 } from '../utils/storage';
 import { QUOTE_TAGS } from '../utils/quotes';
-import { downloadBackup, restoreFromFile, clearAllLocalData } from '../utils/backup';
+import { downloadBackup, restoreFromFile, clearAllLocalData, LOCAL_UNDO_MS } from '../utils/backup';
+import { useSettings } from '../hooks/useSettings';
 import { audio } from '../utils/audio';
 import type { SwitchSoundProfile, AmbientSoundscape } from '../utils/storage';
 import { THEMES } from './ThemeToggle';
@@ -33,6 +36,25 @@ const TABS: ReadonlyArray<{ id: TabId; label: string }> = [
   { id: 'sound', label: 'Sound' },
   { id: 'data', label: 'Your data' },
 ];
+
+const SETTINGS_TAB_KEY = 'zt.settings.tab';
+const tabScroll = new Map<TabId, number>();
+let lastTab: TabId = 'look';
+let lastMetricMode: 'zen' | 'quote' | undefined;
+
+function readSettingsTab(): TabId {
+  try {
+    const saved = localStorage.getItem(SETTINGS_TAB_KEY);
+    return TABS.find(tab => tab.id === saved)?.id ?? lastTab;
+  } catch {
+    return lastTab;
+  }
+}
+
+function rememberSettingsTab(tab: TabId) {
+  lastTab = tab;
+  try { localStorage.setItem(SETTINGS_TAB_KEY, tab); } catch { /* Keep for this page. */ }
+}
 
 const METRIC_LABELS: Record<StatsBarMetricKey, string> = {
   time: 'Time',
@@ -56,7 +78,7 @@ const ZEN_FEEL: Record<Settings['zenPreset'], Partial<Settings>> = {
 
 const Toggle: React.FC<{
   label: string;
-  note?: string;
+  note?: string | undefined;
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
@@ -81,7 +103,7 @@ const Toggle: React.FC<{
 
 const Choice: React.FC<{
   label: string;
-  note?: string;
+  note?: string | undefined;
   value: string;
   disabled?: boolean;
   options: ReadonlyArray<{ value: string; label: string }>;
@@ -101,7 +123,7 @@ const Choice: React.FC<{
 
 const Range: React.FC<{
   label: string;
-  note?: string;
+  note?: string | undefined;
   value: number;
   min: number;
   max: number;
@@ -180,7 +202,7 @@ interface TabProps {
 }
 
 const LookTab: React.FC<TabProps & { mode: 'zen' | 'quote'; patch: PatchSettings }> = ({ settings, mode, set, patch }) => {
-  const [metricMode, setMetricMode] = useState<'zen' | 'quote'>(mode);
+  const [metricMode, setMetricMode] = useState<'zen' | 'quote'>(() => lastMetricMode ?? mode);
   const metrics = settings.statsBarMetrics?.[metricMode] ?? DEFAULT_STATS_BAR_METRICS[metricMode];
   const metricChoices: StatsBarMetricKey[] = [...DEFAULT_STATS_BAR_METRICS[metricMode], 'streak'];
   const toggleMetric = (metric: StatsBarMetricKey) => {
@@ -247,7 +269,7 @@ const LookTab: React.FC<TabProps & { mode: 'zen' | 'quote'; patch: PatchSettings
           <span className="setting-label" id="settings-metrics-label">Numbers shown</span>
           <span className="chips" role="group" aria-label="Mode">
             {(['quote', 'zen'] as const).map(m => (
-              <button key={m} type="button" className="chip" aria-pressed={metricMode === m} onClick={() => setMetricMode(m)}>
+              <button key={m} type="button" className="chip" aria-pressed={metricMode === m} onClick={() => { lastMetricMode = m; setMetricMode(m); }}>
                 {m === 'quote' ? 'In Quote' : 'In Zen'}
               </button>
             ))}
@@ -259,13 +281,18 @@ const LookTab: React.FC<TabProps & { mode: 'zen' | 'quote'; patch: PatchSettings
                 type="button"
                 className="chip"
                 aria-pressed={metrics.includes(metric)}
-                disabled={!settings.showStats}
+                disabled={!settings.showStats || (metrics.length === 1 && metrics.includes(metric))}
                 onClick={() => toggleMetric(metric)}
               >
                 {METRIC_LABELS[metric]}
               </button>
             ))}
           </div>
+          {(!settings.showStats || metrics.length === 1) && (
+            <p className="setting-note">
+              {settings.showStats ? 'Keep at least one number in the stats line.' : 'Turn on the stats line to choose its numbers.'}
+            </p>
+          )}
         </div>
       </section>
 
@@ -380,6 +407,7 @@ const QuoteTab: React.FC<TabProps> = ({ settings, set }) => (
           max={3000}
           step={250}
           disabled={!settings.autoAdvanceQuotes}
+          note={!settings.autoAdvanceQuotes ? 'Turn on automatic advance to set a wait.' : undefined}
           format={(v) => (v === 0 ? 'No wait' : `${v / 1000} s`)}
           onChange={(v) => set('autoAdvanceDelayMs', v)}
         />
@@ -483,7 +511,7 @@ const SoundTab: React.FC<TabProps & { patch: PatchSettings }> = ({ settings, set
     <section className="settings-group">
       <Toggle
         label="Sound"
-        note="Made in the browser as you type. Nothing is downloaded. Ctrl+M switches it from anywhere."
+        note={soundOn ? undefined : 'Turn on sound to choose keys and background audio.'}
         checked={soundOn}
         onChange={(enabled) => {
           const profile = settings.switchSound === 'none' ? 'thock' : (settings.switchSound ?? 'thock');
@@ -548,26 +576,65 @@ const SoundTab: React.FC<TabProps & { patch: PatchSettings }> = ({ settings, set
   );
 };
 
+type DataAction = 'backup' | 'restore' | 'reset' | 'delete';
+
+let dataState: { action?: DataAction; note?: string | undefined; error?: boolean; undo?: boolean } = {};
+let resetTimer: number | undefined;
+const dataListeners = new Set<() => void>();
+const subscribeData = (listener: () => void) => {
+  dataListeners.add(listener);
+  return () => { dataListeners.delete(listener); };
+};
+const getDataState = () => dataState;
+function showDataState(state: typeof dataState) {
+  dataState = state;
+  for (const listener of dataListeners) listener();
+}
+
+function scheduleReset() {
+  showDataState({ action: 'reset', undo: true, note: 'Stats and history will reset in 8 seconds.' });
+  resetTimer = window.setTimeout(() => {
+    resetTimer = undefined;
+    try {
+      resetAllData();
+      if (localStorage.getItem(STORAGE_KEYS.HISTORY) !== '[]' || localStorage.getItem(STORAGE_KEYS.LAST_SESSION) !== null) {
+        throw new Error('Reset failed.');
+      }
+      showDataState({ note: 'Stats and history cleared.' });
+    } catch {
+      showDataState({ note: 'Could not clear stats and history. Check browser storage and try again.', error: true });
+    }
+  }, LOCAL_UNDO_MS);
+}
+
 const DataTab: React.FC = () => {
-  const [dataNote, setDataNote] = useState<string | null>(null);
+  const { action, note, error, undo } = useSyncExternalStore(subscribeData, getDataState, getDataState);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
   return (
     <section className="settings-group">
-      <p className="sheet-lede">
-        Everything lives in this browser. A backup is one file with your settings, history, and drafts. Nothing is uploaded.
-      </p>
+      <p className="sheet-lede">A backup includes your settings, session history, and drafts.</p>
       <div className="settings-data">
         <button
           type="button"
           className="btn btn-outline"
-          onClick={() => {
-            downloadBackup().then(() => setDataNote('Backup saved.')).catch(() => setDataNote('Could not build the backup.'));
+          disabled={!!action || confirmDelete}
+          onClick={async () => {
+            if (dataState.action) return;
+            showDataState({ action: 'backup' });
+            try {
+              await downloadBackup();
+              showDataState({ note: 'Backup exported.' });
+            } catch {
+              showDataState({ note: 'Could not export the backup. Check draft storage and try again.', error: true });
+            }
           }}
         >
-          Back up everything
+          {action === 'backup' ? 'Exporting…' : note === 'Backup exported.' ? 'Exported' : 'Back up everything'}
         </button>
-        <button type="button" className="btn btn-outline" onClick={() => fileInputRef.current?.click()}>
-          Restore from backup
+        <button type="button" className="btn btn-outline" disabled={!!action || confirmDelete} onClick={() => fileInputRef.current?.click()}>
+          {action === 'restore' ? 'Restoring…' : 'Restore from backup'}
         </button>
         <input
           ref={fileInputRef}
@@ -576,48 +643,94 @@ const DataTab: React.FC = () => {
           className="sr-only"
           tabIndex={-1}
           aria-label="Choose a backup file"
-          onChange={(e) => {
+          onChange={async (e) => {
             const file = e.target.files?.[0];
             e.target.value = '';
-            if (!file) return;
-            restoreFromFile(file)
-              .then((summary) => setDataNote(`Restored ${summary.sessions} sessions and ${summary.drafts} drafts.`))
-              .catch((err: unknown) => setDataNote(err instanceof Error ? err.message : 'Restore failed.'));
+            if (!file || dataState.action) return;
+            showDataState({ action: 'restore' });
+            try {
+              const summary = await restoreFromFile(file);
+              const sessions = `${summary.sessions} ${summary.sessions === 1 ? 'session' : 'sessions'}`;
+              const drafts = `${summary.drafts} ${summary.drafts === 1 ? 'draft' : 'drafts'}`;
+              showDataState({ note: `Restored settings, ${sessions}, and ${drafts}.` });
+            } catch (err) {
+              showDataState({ note: err instanceof Error ? err.message : 'Could not restore the backup.', error: true });
+            }
           }}
         />
-        <button
-          type="button"
-          className="btn btn-outline"
-          onClick={() => {
-            if (window.confirm('Reset your stats and session history? Settings and drafts stay.')) {
-              resetAllData();
-              setDataNote('Stats and history cleared.');
-            }
-          }}
-        >
-          Reset stats
+        <button type="button" className="btn btn-outline" disabled={!!action || confirmDelete} onClick={scheduleReset}>
+          {undo ? 'Reset scheduled' : 'Reset stats'}
         </button>
-        <button
-          type="button"
-          className="btn btn-outline btn-danger"
-          onClick={() => {
-            if (window.confirm('Delete everything Zen Typer keeps in this browser, including every draft? This cannot be undone.')) {
-              clearAllLocalData().finally(() => window.location.reload());
-            }
-          }}
-        >
-          Delete all data
+        <button type="button" className="btn btn-outline" disabled={!!action || confirmDelete} onClick={() => setConfirmDelete(true)}>
+          {action === 'delete' ? 'Deleting…' : 'Delete all data'}
         </button>
       </div>
-      {dataNote && <p className="settings-status" role="status" aria-live="polite">{dataNote}</p>}
+      {confirmDelete && (
+        <div className="overlay-delete">
+          <p>Delete all settings, history, and drafts in this browser? This cannot be undone.</p>
+          <div className="sheet-actions">
+            <button type="button" className="btn" onClick={() => setConfirmDelete(false)}>Cancel</button>
+            <button
+              type="button"
+              className="btn btn-outline btn-danger"
+              onClick={async () => {
+                if (dataState.action) return;
+                setConfirmDelete(false);
+                showDataState({ action: 'delete' });
+                try {
+                  await clearAllLocalData();
+                  window.location.reload();
+                } catch {
+                  showDataState({ note: 'Could not delete all data. Check browser storage and try again.', error: true });
+                }
+              }}
+            >
+              Delete permanently
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="overlay-feedback">
+        <p className="settings-status" role={error ? 'alert' : 'status'}>{note ?? (action ? 'Working…' : '')}</p>
+        {undo && (
+          <button type="button" className="btn btn-outline" onClick={() => {
+            window.clearTimeout(resetTimer);
+            resetTimer = undefined;
+            showDataState({ note: 'Stats and history kept.' });
+          }}>Undo reset</button>
+        )}
+      </div>
     </section>
   );
 };
 
-export const SettingsPanel: React.FC<SettingsPanelProps> = ({ settings, mode, onSettingChange, onClose }) => {
-  const [tab, setTab] = useState<TabId>('look');
+export const SettingsPanel: React.FC<SettingsPanelProps> = ({ mode, onSettingChange, onClose }) => {
+  const settings = useSettings();
+  const [tab, setTab] = useState(readSettingsTab);
+  const [storageError, setStorageError] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (panelRef.current) panelRef.current.scrollTop = tabScroll.get(tab) ?? 0;
+  }, [tab]);
+
+  const selectTab = (next: TabId) => {
+    rememberSettingsTab(next);
+    setTab(next);
+  };
   const patch = useCallback((changes: Partial<Settings>) => {
-    updateSettings(changes);
+    let failed = false;
+    const markFailure = () => { failed = true; };
+    const event = getStoragePersistenceErrorEvent();
+    window.addEventListener(event, markFailure);
+    try {
+      const next = updateSettings(changes);
+      setStorageError(failed || localStorage.getItem(STORAGE_KEYS.SETTINGS) !== JSON.stringify(next));
+    } catch {
+      setStorageError(true);
+    } finally {
+      window.removeEventListener(event, markFailure);
+    }
     for (const [key, value] of Object.entries(changes)) onSettingChange(key as keyof Settings, value);
   }, [onSettingChange]);
 
@@ -629,8 +742,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ settings, mode, on
     const index = TABS.findIndex(t => t.id === tab);
     const next = TABS[(index + (e.key === 'ArrowRight' ? 1 : -1) + TABS.length) % TABS.length];
     if (!next) return;
-    setTab(next.id);
-    e.currentTarget.querySelector<HTMLButtonElement>(`[data-tab="${next.id}"]`)?.focus();
+    selectTab(next.id);
+    e.currentTarget.querySelector<HTMLButtonElement>(`[data-tab="${next.id}"]`)?.focus({ preventScroll: true });
   };
 
   return (
@@ -643,7 +756,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ settings, mode, on
       </div>
 
       {/* eslint-disable-next-line jsx-a11y-x/interactive-supports-focus */}
-      <div className="tabs" role="tablist" aria-label="Settings sections" onKeyDown={onTabKey}>
+      <div className="tabs overlay-settings-tabs" role="tablist" aria-label="Settings sections" onKeyDown={onTabKey}>
         {TABS.map(t => (
           <button
             key={t.id}
@@ -655,14 +768,22 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ settings, mode, on
             aria-selected={tab === t.id}
             aria-controls="settings-panel"
             tabIndex={tab === t.id ? 0 : -1}
-            onClick={() => setTab(t.id)}
+            onClick={() => selectTab(t.id)}
           >
             {t.label}
           </button>
         ))}
       </div>
 
-      <div id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${tab}`}>
+      {storageError && <p className="settings-status" role="alert">Settings applied for this page. Browser storage could not save them.</p>}
+      <div
+        id="settings-panel"
+        ref={panelRef}
+        role="tabpanel"
+        tabIndex={0}
+        aria-labelledby={`settings-tab-${tab}`}
+        onScroll={event => tabScroll.set(tab, event.currentTarget.scrollTop)}
+      >
         {tab === 'look' && <LookTab settings={settings} mode={mode} set={set} patch={patch} />}
         {tab === 'quote' && <QuoteTab settings={settings} set={set} />}
         {tab === 'zen' && <ZenTab settings={settings} set={set} patch={patch} />}

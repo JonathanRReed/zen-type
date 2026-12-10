@@ -1,8 +1,10 @@
-import React, { useRef, useEffect, useCallback } from 'react';
+import React, { useRef, useEffect, useCallback, useLayoutEffect } from 'react';
 import type { Draft } from '../../lib/draftStore';
 import type { GrammarIssue } from '../../lib/grammar';
 import type { SearchMatch } from '../../lib/textMetrics';
 import { audio } from '../../utils/audio';
+
+const editorScroll = new Map<string, number>();
 
 interface EditorProps {
   draft: Draft;
@@ -84,9 +86,16 @@ const Editor: React.FC<EditorProps> = ({
 
   const syncMarksScroll = useCallback(() => {
     if (marksRef.current && textareaRef.current) {
-      marksRef.current.scrollTop = textareaRef.current.scrollTop;
+      const top = textareaRef.current.scrollTop;
+      marksRef.current.scrollTop = top;
+      editorScroll.set(draft.id, top);
     }
-  }, []);
+  }, [draft.id]);
+
+  useLayoutEffect(() => {
+    if (textareaRef.current) textareaRef.current.scrollTop = editorScroll.get(draft.id) ?? 0;
+    syncMarksScroll();
+  }, [draft.id, syncMarksScroll]);
 
   // Where a character offset sits vertically in the text, measured on the
   // marks layer, which wraps exactly like the textarea.

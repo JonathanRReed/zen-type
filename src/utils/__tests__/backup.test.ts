@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { buildBackup, parseBackup, restoreBackup, clearAllLocalData } from '../backup';
 import { updateSettings, recordSession, getHistory, getSettings, getStats, __resetStoragePersistenceStateForTests, STORAGE_KEYS } from '../storage';
-import { createDraft, updateDraftBody, getAllDrafts, clearDrafts, getDraft } from '../../lib/draftStore';
+import * as draftStore from '../../lib/draftStore';
+import { createDraft, updateDraftBody, getAllDrafts, clearDrafts, addSnapshot, restoreSnapshot, DRAFT_SNAPSHOT_LIMIT, getDraft } from '../../lib/draftStore';
 
 beforeEach(async () => {
   __resetStoragePersistenceStateForTests();
@@ -75,9 +76,55 @@ describe('backup', () => {
     updateSettings({ theme: 'Ember' });
     await createDraft('gone');
     window.localStorage.setItem('unrelated', '1');
+    window.sessionStorage.setItem('zt.customText.pending', 'pending text');
     await clearAllLocalData();
     expect(window.localStorage.getItem(STORAGE_KEYS.SETTINGS)).toBeNull();
     expect(window.localStorage.getItem('unrelated')).toBe('1');
+    expect(window.sessionStorage.getItem('zt.customText.pending')).toBeNull();
     expect(await getAllDrafts()).toHaveLength(0);
   });
+});
+
+it('keeps history and settings when the draft transaction fails', async () => {
+  updateSettings({ theme: 'Glacier' });
+  recordSession({ mode: 'zen', startedAt: new Date(Date.now() - 60000), endedAt: new Date(), wordsTyped: 5, charactersTyped: 20 });
+  await createDraft('Blocked draft');
+  const backup = await buildBackup();
+  backup.settings = { ...backup.settings, theme: 'Washi' };
+  backup.history = [];
+  const write = vi.spyOn(draftStore, 'importDrafts').mockRejectedValueOnce(new DOMException('Blocked storage', 'SecurityError'));
+  try {
+    await expect(restoreBackup(backup)).rejects.toThrow();
+    expect(getSettings().theme).toBe('Glacier');
+    expect(getHistory()).toHaveLength(1);
+  } finally {
+    write.mockRestore();
+  }
+});
+
+it('keeps only 500 sessions during restore and reports the number kept', async () => {
+  const backup = await buildBackup();
+  const session = recordSession({ mode: 'zen', startedAt: new Date(Date.now() - 60000), endedAt: new Date(), wordsTyped: 5, charactersTyped: 20 });
+  backup.history = Array.from({ length: 501 }, (_, index) => ({
+    ...session,
+    id: `session-${index}`,
+    date: new Date(1700000000000 + index * 1000).toISOString(),
+  }));
+  await expect(restoreBackup(backup)).resolves.toMatchObject({ sessions: 499 });
+  expect(getHistory()).toHaveLength(500);
+  expect(getHistory().some(item => item.id === 'session-0')).toBe(false);
+});
+
+it('restores a draft version atomically and keeps the current body within the 50 version cap', async () => {
+  const draft = await createDraft('Versions');
+  for (let i = 0; i < DRAFT_SNAPSHOT_LIMIT; i++) await addSnapshot(draft.id, `version ${i}`);
+  const current = (await getDraft(draft.id))!;
+  const version = current.snapshots[2]!;
+  const restored = await restoreSnapshot(draft.id, version.id, 'unsaved text');
+  expect(restored).toMatchObject({ body: version.body });
+  expect(restored.snapshots).toHaveLength(DRAFT_SNAPSHOT_LIMIT);
+  expect(restored.snapshots.slice(-2)).toMatchObject([
+    { body: 'unsaved text', isRestore: false }, { body: version.body, isRestore: true },
+  ]);
+  expect(await getDraft(draft.id)).toEqual(restored);
 });

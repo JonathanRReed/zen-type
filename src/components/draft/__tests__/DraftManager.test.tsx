@@ -169,3 +169,17 @@ it('skips recent-line extraction with quick jump disabled', async () => {
   expect(spy).not.toHaveBeenCalled();
   expect(host.querySelector('[aria-label="Jump to a heading or line"]')).toBeNull();
 });
+
+it('refreshes the selected draft and its tools when a backup changed them while closed', async () => {
+  const { draft } = await renderStoredDraft();
+  await act(async () => root.render(<DraftManager isOpen={false} onClose={() => {}} />));
+  await updateDraft(draft.id, { title: 'Restored title', body: 'Restored body' });
+  saveDraftPrefs({ counters: false });
+  await act(async () => root.render(<DraftManager isOpen onClose={() => {}} />));
+  await vi.waitFor(async () => {
+    await act(async () => { await getDraft(draft.id); });
+    expect(requiredInput('Draft title').value).toBe('Restored title');
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Draft editor"]')?.value).toBe('Restored body');
+    expect(host.querySelector('.drafts-count')).toBeNull();
+  });
+});

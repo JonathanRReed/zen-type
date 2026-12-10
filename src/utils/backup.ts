@@ -9,6 +9,7 @@ import {
   getStats,
   getHistory,
   getHints,
+  updateSettings,
   saveSettings,
   setJSON,
   normalizeSettings,
@@ -29,6 +30,8 @@ import {
 } from '../lib/draftStore';
 
 const BACKUP_VERSION = 1;
+export const LOCAL_UNDO_MS = 8000;
+const FILE_READ_TIMEOUT_MS = 5000;
 
 export interface Backup {
   app: 'zen-typer';
@@ -64,16 +67,22 @@ export async function buildBackup(): Promise<Backup> {
 
 export async function downloadBackup(): Promise<void> {
   const backup = await buildBackup();
-  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
   const stamp = new Date().toISOString().slice(0, 10);
-  a.href = url;
-  a.download = `zen-typer-backup-${stamp}.json`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  downloadLocalFile(JSON.stringify(backup, null, 2), `zen-typer-backup-${stamp}.json`, 'application/json');
+}
+
+export function downloadLocalFile(text: string, filename: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -118,42 +127,71 @@ export function parseBackup(text: string): Backup {
  * (newer draft wins); settings, stats, and hints are taken from the file.
  */
 export async function restoreBackup(backup: Backup): Promise<RestoreSummary> {
+  // Finish the draft transaction before touching settings or stats.
+  const drafts = await importDrafts(backup.drafts).catch(() => {
+    throw new Error('Could not restore drafts. Check browser storage and try again.');
+  });
   const existing = getHistory();
   const byId = new Map(existing.map(r => [r.id, r]));
+  const incoming = new Set(backup.history.map(session => session.id));
   for (const r of backup.history) byId.set(r.id, r);
   const merged = Array.from(byId.values()).sort((a, b) => a.date.localeCompare(b.date));
   const trimmed = merged.length > HISTORY_LIMIT ? merged.slice(merged.length - HISTORY_LIMIT) : merged;
-  setJSON(STORAGE_KEYS.HISTORY, trimmed);
-
-  setJSON(STORAGE_KEYS.STATS, backup.stats);
-  setJSON(STORAGE_KEYS.HINTS, { ...getHints(), ...backup.hints });
-  saveSettings(backup.settings);
-  saveDraftPrefs(backup.draftPrefs);
-  const drafts = await importDrafts(backup.drafts);
+  try {
+    const values = {
+      [STORAGE_KEYS.HISTORY]: trimmed,
+      [STORAGE_KEYS.STATS]: backup.stats,
+      [STORAGE_KEYS.HINTS]: { ...getHints(), ...backup.hints },
+      [STORAGE_KEYS.SETTINGS]: backup.settings,
+    };
+    for (const [key, value] of Object.entries(values)) {
+      setJSON(key, value);
+      if (localStorage.getItem(key) !== JSON.stringify(value)) throw new Error('Storage write failed.');
+    }
+    if (!saveDraftPrefs(backup.draftPrefs)) throw new Error('Draft preferences could not be saved.');
+    saveSettings(backup.settings);
+    updateSettings(backup.settings);
+  } catch {
+    throw new Error(drafts
+      ? 'Drafts were restored, but some other data could not be saved. Keep your backup.'
+      : 'Some data could not be restored to browser storage. Keep your backup.');
+  }
 
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('settingsChanged', { detail: getSettings() }));
     window.dispatchEvent(new CustomEvent('sessionRecorded', { detail: null }));
   }
-  return { sessions: backup.history.length, drafts, settings: true };
+  return { sessions: trimmed.filter(session => incoming.has(session.id)).length, drafts, settings: true };
 }
 
 export async function restoreFromFile(file: File): Promise<RestoreSummary> {
-  const text = await file.text();
+  const text = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    const timer = window.setTimeout(() => {
+      reject(new Error('The backup took too long to read. Choose the file again.'));
+      reader.abort();
+    }, FILE_READ_TIMEOUT_MS);
+    reader.onloadend = () => window.clearTimeout(timer);
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Could not read the backup file.'));
+    reader.onabort = () => reject(new Error('Reading the backup was cancelled.'));
+    try {
+      reader.readAsText(file);
+    } catch {
+      window.clearTimeout(timer);
+      reject(new Error('Could not read the backup file.'));
+    }
+  });
   return restoreBackup(parseBackup(text));
 }
 
 /** Remove everything: settings, stats, history, hints, and all drafts. */
 export async function clearAllLocalData(): Promise<void> {
   await clearDrafts();
-  if (typeof localStorage !== 'undefined') {
-    const keys: string[] = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key && key.startsWith('zt.')) keys.push(key);
-    }
+  if (typeof window === 'undefined') return;
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
     for (const key of keys) {
-      try { localStorage.removeItem(key); } catch { /* ignore */ }
+      if (key?.startsWith('zt.')) storage.removeItem(key);
     }
   }
 }

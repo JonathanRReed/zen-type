@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Fuse from 'fuse.js';
+import { useModal } from '../../hooks/useModal';
 import type { OutlineItem } from '../../lib/textMetrics';
 
 export interface DraftLine {
@@ -31,6 +32,8 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const backdropRef = useRef<HTMLDivElement>(null);
+  useModal(backdropRef, onClose, isOpen);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -76,7 +79,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
     if (!query.trim()) {
       return searchItems.slice(0, 10);
     }
-    return fuse ? fuse.search(query).map(result => result.item).slice(0, 10) : [];
+    return fuse ? fuse.search(query.trim()).map(result => result.item).slice(0, 10) : [];
   }, [isOpen, query, fuse, searchItems]);
 
   useEffect(() => {
@@ -84,11 +87,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
       return undefined;
     }
     inputRef.current.focus();
-    const timer = window.setTimeout(() => {
-      setQuery('');
-      setSelectedIndex(0);
-    }, 0);
-    return () => window.clearTimeout(timer);
+    inputRef.current.select();
   }, [isOpen]);
 
   // Keep the highlighted option in view as the arrows move it.
@@ -101,7 +100,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setSelectedIndex(prev => Math.min(prev + 1, filteredItems.length - 1));
+      setSelectedIndex(prev => Math.max(0, Math.min(prev + 1, filteredItems.length - 1)));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setSelectedIndex(prev => Math.max(prev - 1, 0));
@@ -127,6 +126,7 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   return (
     <div
+      ref={backdropRef}
       className="overlay-backdrop overlay-top"
       role="dialog"
       aria-modal="true"
@@ -154,8 +154,8 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
         />
 
         {filteredItems.length === 0 ? (
-          <p className="jump-empty">
-            {searchItems.length === 0 ? 'Nothing to jump to yet. Headings and longer lines show up here.' : 'Nothing matches.'}
+          <p className="jump-empty" role="status">
+            {query.trim() ? `No matches for “${query.trim()}”.` : 'Headings and longer lines appear here.'}
           </p>
         ) : (
           <ul ref={listRef} className="jump-list" role="listbox" id="cmd-palette-listbox" aria-label="Matching headings and lines">
@@ -179,7 +179,6 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({
                 }}
               >
                 <span className="jump-text">{item.text}</span>
-                <span className="jump-kind">{item.type === 'heading' ? 'Heading' : item.type === 'paragraph' ? 'Paragraph' : 'Line'}</span>
               </li>
             ))}
           </ul>

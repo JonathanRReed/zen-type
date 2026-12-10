@@ -58,7 +58,8 @@ it('does not index closed data and searches the latest headings after reopening'
   expect(onClose).toHaveBeenCalledOnce();
   render(false, latest);
   render(true, first);
-  expect(host.querySelector('input')!.value).toBe('');
+  expect(host.querySelector('input')!.value).toBe('Latest');
+  search('');
   expect(host.textContent).toContain('First heading');
   expect(host.textContent).not.toContain('Latest heading');
 });
@@ -67,11 +68,11 @@ it('refreshes open search data and handles empty results without stale jumps', (
   render(true);
   search('First');
   render(true, latest, []);
-  expect(host.textContent).toContain('Nothing matches.');
+  expect(host.textContent).toContain('No matches for “First”.');
   const input = search('Latest');
   expect(host.querySelectorAll('[role="option"]')).toHaveLength(1);
   render(true, [], []);
-  expect(host.textContent).toContain('Nothing to jump to yet.');
+  expect(host.textContent).toContain('No matches for “Latest”.');
   act(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
   expect(onJumpTo).not.toHaveBeenCalled();
   act(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));

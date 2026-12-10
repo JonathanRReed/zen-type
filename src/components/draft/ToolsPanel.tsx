@@ -7,6 +7,9 @@ interface ToolsPanelProps {
   isOpen: boolean;
   onClose: () => void;
   prefs: DraftPrefs;
+  onSaveVersion: (() => void) | undefined;
+  savingVersion: boolean;
+  versionSaved: boolean;
   onPrefsChange: (prefs: Partial<DraftPrefs>) => void;
 }
 
@@ -57,6 +60,9 @@ const ToolsPanel: React.FC<ToolsPanelProps> = ({
   onClose,
   prefs,
   onPrefsChange,
+  onSaveVersion,
+  savingVersion,
+  versionSaved,
 }) => {
   const backdropRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -73,7 +79,7 @@ const ToolsPanel: React.FC<ToolsPanelProps> = ({
   return (
     <div ref={backdropRef} className="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="draft-tools-title">
       <div className="overlay-dismiss" aria-hidden="true" onClick={onClose} />
-      <div className="overlay-card sheet sheet-md">
+      <div className="overlay-card sheet sheet-md draft-tools-sheet">
         <div className="sheet-head">
           <h2 id="draft-tools-title" className="sheet-title">Writing tools</h2>
           <button ref={closeRef} type="button" className="sheet-close" onClick={onClose} aria-label="Close writing tools">
@@ -96,7 +102,6 @@ const ToolsPanel: React.FC<ToolsPanelProps> = ({
               </button>
             ))}
           </div>
-          <p className="setting-note" style={{ marginTop: '0.5rem' }}>A starting point. Each switch below still works on its own.</p>
         </section>
 
         <section className="settings-group">
@@ -135,6 +140,11 @@ const ToolsPanel: React.FC<ToolsPanelProps> = ({
         </section>
 
         <section className="settings-group">
+          {onSaveVersion && (
+            <button type="button" className="btn btn-outline" onClick={onSaveVersion} disabled={savingVersion}>
+              {savingVersion ? 'Saving…' : versionSaved ? 'Version saved' : 'Save a version'}
+            </button>
+          )}
           <h3>Keys</h3>
           <ul className="keys">
             <li><span>Open or close these tools</span><span className="keys-combo"><kbd>T</kbd></span></li>
