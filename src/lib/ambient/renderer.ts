@@ -22,7 +22,24 @@ export interface AmbientOptions {
   scale: number;
 }
 
-const UNIFORMS = ['uRes', 'uTime', 'uCursor', 'uEnergy', 'uTheme', 'uBase', 'uAccent', 'uAccent2', 'uText'] as const;
+const UNIFORMS = ['uRes', 'uTime', 'uCursor', 'uEnergy', 'uTheme', 'uBase', 'uAccent', 'uAccent2', 'uText', 'uRipple', 'uRippleMeta'] as const;
+
+/** How many ripples the shader draws at once; a fifth replaces the oldest. */
+const MAX_RIPPLES = 4;
+/** Seconds a ripple is drawn for. By then it has faded to under 1%. */
+const RIPPLE_LIFE = 2.2;
+
+/** What a ripple looks like: 0 tints it with the accent, 1 the second accent, 2 pale light. */
+export type RippleTint = 0 | 1 | 2;
+
+interface Ripple {
+  x: number;
+  y: number;
+  born: number;
+  strength: number;
+  tint: RippleTint;
+  speed: number;
+}
 const PALETTE_KEYS = ['base', 'accent', 'accent2', 'text'] as const;
 type UniformName = typeof UNIFORMS[number];
 
@@ -73,6 +90,9 @@ export class AmbientRenderer implements SceneStill {
   private cursorTarget: [number, number] = [0.5, 0.5];
   private energy = 0;
   private energyTarget = 0;
+  private ripples: Ripple[] = [];
+  private readonly rippleData = new Float32Array(MAX_RIPPLES * 4);
+  private readonly rippleMeta = new Float32Array(MAX_RIPPLES * 4);
   private lost = false;
   private drawn = false;
   private options: AmbientOptions = { motion: true, fps: 30, scale: 0.5 };
@@ -232,6 +252,17 @@ export class AmbientRenderer implements SceneStill {
     // Raise what the scene eases toward, not the scene itself: a keystroke
     // that stepped the brightness would flicker at typing speed.
     this.energyTarget = Math.min(1, this.energyTarget + amount);
+  }
+
+  /**
+   * Send a ripple across the scene from (x, y), in viewport fractions with y
+   * from the top. Ignored while the scene is still: reduced motion and
+   * low-power mode get no ripples.
+   */
+  ripple(x: number, y: number, strength = 1, tint: RippleTint = 0, speed = 0.5): void {
+    if (!this.options.motion || this.lost) return;
+    this.ripples.push({ x, y: 1 - y, born: performance.now(), strength, tint, speed });
+    if (this.ripples.length > MAX_RIPPLES) this.ripples.shift();
   }
 
   resize(): void {
@@ -427,7 +458,7 @@ export class AmbientRenderer implements SceneStill {
     }
   }
 
-  private paint(gl: WebGL2RenderingContext, time: number): void {
+  private paint(gl: WebGL2RenderingContext, time: number, calm = false): void {
     gl.useProgram(this.program);
     gl.bindVertexArray(this.vao);
     gl.uniform2f(this.uniforms.get('uRes') ?? null, this.canvas.width, this.canvas.height);
@@ -439,7 +470,27 @@ export class AmbientRenderer implements SceneStill {
     gl.uniform3fv(this.uniforms.get('uAccent') ?? null, this.palette.accent);
     gl.uniform3fv(this.uniforms.get('uAccent2') ?? null, this.palette.accent2);
     gl.uniform3fv(this.uniforms.get('uText') ?? null, this.palette.text);
+    this.writeRipples(calm);
+    gl.uniform4fv(this.uniforms.get('uRipple') ?? null, this.rippleData);
+    gl.uniform4fv(this.uniforms.get('uRippleMeta') ?? null, this.rippleMeta);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private writeRipples(calm: boolean): void {
+    const now = performance.now();
+    if (this.ripples.length) this.ripples = this.ripples.filter(r => (now - r.born) / 1000 < RIPPLE_LIFE);
+    this.rippleData.fill(0);
+    this.rippleMeta.fill(0);
+    if (calm) return;
+    this.ripples.forEach((r, i) => {
+      const o = i * 4;
+      this.rippleData[o] = r.x;
+      this.rippleData[o + 1] = r.y;
+      this.rippleData[o + 2] = (now - r.born) / 1000;
+      this.rippleData[o + 3] = r.strength;
+      this.rippleMeta[o] = r.tint;
+      this.rippleMeta[o + 1] = r.speed;
+    });
   }
 
   /**
@@ -476,7 +527,7 @@ export class AmbientRenderer implements SceneStill {
       gl.viewport(0, 0, width, height);
       this.energy = 0;
       this.cursor = [0.5, 0.5];
-      this.paint(gl, time);
+      this.paint(gl, time, true);
       target.drawImage(canvas, x, y, w, h);
       return true;
     } catch {

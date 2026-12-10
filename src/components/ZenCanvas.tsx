@@ -16,6 +16,7 @@ import { useKeyboardInset } from '../hooks/useKeyboardInset';
 const draftStore = () => import('../lib/draftStore');
 import { audio } from '../utils/audio';
 import { publishLiveStats, resetLiveStats } from '../utils/liveStats';
+import { feel } from '../utils/feel';
 import { markTyping, clearTyping } from '../utils/focusMode';
 import { IconClose } from './icons';
 import { isStrayTypingKey } from '../utils/strayKey';
@@ -412,6 +413,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     });
     const cap = s.performanceMode || perfGuardRef.current ? 80 : maxTokens;
     if (tokensRef.current.length > cap) tokensRef.current = tokensRef.current.slice(-cap);
+    return { x, y };
   }, [maxTokens, launchY]);
 
   const commitWord = useCallback((word: string, delimiter: string) => {
@@ -419,13 +421,19 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     ensureDraftInitialized();
     const s = settingsRef.current;
     const density = Math.max(0.5, Math.min(1.5, s.spawnDensity ?? 1.0));
+    let landed: { x: number; y: number } | undefined;
     if (density < 1) {
-      if (Math.random() < density) spawnToken(word);
+      if (Math.random() < density) landed = spawnToken(word);
     } else {
-      spawnToken(word);
+      landed = spawnToken(word);
       if (Math.random() < density - 1) spawnToken(word);
     }
     pulseInput();
+    // The scene answers where the word lifts off; a full stop answers louder.
+    const { width, height } = sizeRef.current;
+    if (landed && width > 0 && height > 0) {
+      feel(/[.!?]/.test(delimiter) ? 'sentence' : 'word', landed.x / width, landed.y / height);
+    }
 
     transcriptRef.current += word + delimiter;
     const st = statsRef.current;

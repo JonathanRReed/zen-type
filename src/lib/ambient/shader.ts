@@ -34,6 +34,12 @@ uniform vec3 uBase;
 uniform vec3 uAccent;
 uniform vec3 uAccent2;
 uniform vec3 uText;
+// Up to four ripples, the scene answering what the person just did (see
+// src/utils/feel.ts). Each: x, y (0..1, y up), age in seconds, strength (0 =
+// unused). The meta slot holds the tint (0 accent, 1 second accent, 2 pale
+// light) and how fast the ring spreads.
+uniform vec4 uRipple[4];
+uniform vec4 uRippleMeta[4];
 
 // ---------------------------------------------------------------- utilities
 
@@ -412,6 +418,32 @@ void main() {
   float t = uTime;
   vec2 par = (uCursor - 0.5) * 0.06;
 
+  // Ripples bend the scene like water and leave a ring of light. The bend is
+  // the ring's slope, so the scene is pushed outward ahead of the ring and
+  // drawn back behind it.
+  vec2 warp = vec2(0.0);
+  vec3 glow = vec3(0.0);
+  float aspect = uRes.x / uRes.y;
+  for (int i = 0; i < 4; i++) {
+    vec4 r = uRipple[i];
+    if (r.w <= 0.0) continue;
+    vec2 d = p - (r.xy - 0.5) * vec2(aspect, 1.0);
+    float dist = length(d);
+    float age = r.z;
+    float radius = age * uRippleMeta[i].y;
+    float width = 0.02 + age * 0.06;
+    float band = (dist - radius) / width;
+    float ring = exp(-band * band);
+    float fade = exp(-age * 2.2);
+    vec2 dir = dist > 0.0001 ? d / dist : vec2(0.0);
+    warp -= dir * band * ring * fade * r.w * 0.012;
+    vec3 tint = uRippleMeta[i].x < 0.5 ? uAccent : uRippleMeta[i].x < 1.5 ? uAccent2 : mix(uAccent, uText, 0.6);
+    // A spark where it began, gone in a few frames, then the ring.
+    float spark = exp(-dist * dist * 900.0) * exp(-age * 9.0);
+    glow += tint * r.w * (ring * fade * 0.16 + spark * 0.35);
+  }
+  p += warp;
+
   vec3 col;
   if (uTheme == 0) col = sceneVoid(p, uv, t, par);
   else if (uTheme == 1) col = sceneCosmic(p, uv, t, par);
@@ -429,11 +461,14 @@ void main() {
     // edges age, but nothing is added on top.
     col = mix(col, vec3(1.0), 0.06 * exp(-5.0 * length(p - cp)));
     col *= 1.0 - 0.1 * smoothstep(0.3, 1.0, length(uv - 0.5) * 1.25);
+    // On paper a ripple is a wash of ink, not light.
+    col = mix(col, uAccent * 0.55, clamp(length(glow) * 1.4, 0.0, 0.35));
   } else {
     // Cursor light, vignette, typing energy.
     col += uAccent * 0.07 * exp(-5.0 * length(p - cp));
     col *= 1.0 - 0.42 * smoothstep(0.3, 1.0, length(uv - 0.5) * 1.25);
     col *= 1.0 + 0.07 * uEnergy;
+    col += glow;
   }
   // A dither against banding.
   col += (hash12(gl_FragCoord.xy + fract(t)) - 0.5) * (1.6 / 255.0);

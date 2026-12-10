@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo, useReducer } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useReducer } from 'react';
 import {
   recordSession,
   getSettings,
@@ -23,6 +23,11 @@ import { downloadShareCard } from '../utils/shareCard';
 import { markTyping, clearTyping } from '../utils/focusMode';
 import { INITIAL_TYPING, typingReducer, typedRuns, describeMistakes } from '../utils/typingEngine';
 import { isStrayTypingKey } from '../utils/strayKey';
+import { feel, feelAt } from '../utils/feel';
+
+/** Clean keys in a row before the caret warms: about five words. */
+const FLOW_AFTER = 28;
+const motionOff = (): boolean => document.documentElement.getAttribute('data-motion') === 'off';
 
 const STATIC_FALLBACK_QUOTES = getFallbackQuotes();
 
@@ -319,6 +324,45 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId 
   }, [isComplete, ts.startedAt, ts.endedAt, ts.correct, ts.total, ts.counts, announceProgress, loadNext, nextQuote]);
 
   const { box: textRef, target: nowRef, caret: caretRef } = useGlidingCaret<HTMLParagraphElement, HTMLSpanElement, HTMLSpanElement>([cursor, activeQuote, isComplete]);
+
+  // The page answers each key on the thing that was touched. A clean word
+  // sends a ripple through the scene from where it ended; a wrong key nudges
+  // the caret, nothing louder; a long clean run warms the caret until the
+  // next slip.
+  const seenRef = useRef({ cursor: 0, errors: 0, clean: 0 });
+  useLayoutEffect(() => {
+    const seen = seenRef.current;
+    const advanced = cursor > seen.cursor;
+    const missed = errors.size > seen.errors && advanced;
+    seen.cursor = cursor;
+    seen.errors = errors.size;
+    const passage = textRef.current?.parentElement;
+    seen.clean = advanced && !missed ? seen.clean + 1 : 0;
+    passage?.toggleAttribute('data-flow', seen.clean >= FLOW_AFTER);
+    if (!advanced) return;
+    if (missed) {
+      const caret = caretRef.current;
+      if (caret && typeof caret.animate === 'function' && !motionOff()) {
+        caret.animate(
+          [{ translate: '0 0' }, { translate: '0.09em 0' }, { translate: '-0.06em 0' }, { translate: '0 0' }],
+          { duration: 170, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+        );
+      }
+      return;
+    }
+    const typed = activeQuote[cursor - 1];
+    if (cursor < activeQuote.length && typed === ' ') {
+      feelAt(/[.!?]["')\]]?$/.test(activeQuote.slice(Math.max(0, cursor - 3), cursor - 1)) ? 'sentence' : 'word', nowRef.current);
+    }
+  }, [cursor, errors, activeQuote, caretRef, nowRef, textRef]);
+
+  useEffect(() => {
+    if (!completion) return;
+    const box = textRef.current?.getBoundingClientRect();
+    const x = box ? (box.left + box.width / 2) / window.innerWidth : 0.5;
+    const y = box ? (box.top + box.height / 2) / window.innerHeight : 0.4;
+    feel(completion.personalBest ? 'best' : 'finish', x, y);
+  }, [completion, textRef]);
 
   const typeCharacter = useCallback((ch: string, timeStamp: number) => {
     markTyping();

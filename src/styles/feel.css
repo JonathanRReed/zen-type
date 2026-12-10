@@ -1,0 +1,49 @@
+/* ==========================================================================
+   Feel: how the page answers what the person does. Each rule here is a mark
+   left on the thing that was touched (see src/utils/feel.ts). Every one is
+   transform, opacity or a small repaint, and each has a still version under
+   html[data-motion='off'] at the end of the file.
+   ========================================================================== */
+
+@layer components {
+  /* ---------- flow ------------------------------------------------------- */
+
+  /* A long clean run warms the caret and the meter. It cools on the next
+     slip or Backspace. The change is slow on purpose: it should be noticed
+     a few words later, not felt as a flash. */
+  .passage-caret {
+    transition:
+      transform 0.06s cubic-bezier(0.2, 0.8, 0.3, 1),
+      background-color 0.6s ease,
+      box-shadow 0.6s ease;
+  }
+
+  .passage[data-flow] .passage-caret {
+    background: color-mix(in oklab, var(--theme-accent) 55%, var(--rp-gold));
+    box-shadow:
+      0 0 0.7em color-mix(in oklab, var(--rp-gold) 60%, transparent),
+      0 0 1.6em color-mix(in oklab, var(--theme-accent) 40%, transparent);
+  }
+
+  html[data-caret='block'] .passage[data-flow] .passage-caret,
+  html[data-caret='glow'] .passage[data-flow] .passage-caret {
+    background: color-mix(in oklab, var(--rp-gold) 30%, transparent);
+  }
+
+  .passage-meter > i {
+    transition:
+      transform 0.25s var(--ease-out),
+      background-color 0.6s ease,
+      box-shadow 0.6s ease;
+  }
+
+  .passage[data-flow] .passage-meter > i {
+    background: color-mix(in oklab, var(--theme-accent) 50%, var(--rp-gold));
+    box-shadow: 0 0 14px color-mix(in oklab, var(--rp-gold) 60%, transparent);
+  }
+
+  html[data-motion='off'] .passage-caret,
+  html[data-motion='off'] .passage-meter > i {
+    transition: none;
+  }
+}

@@ -4,6 +4,7 @@ import { useMotionPreference } from '../hooks/useMotionPreference';
 import { AmbientRenderer, resolveColor, type AmbientPalette } from '../lib/ambient/renderer';
 import { THEME_INDEX } from '../lib/ambient/shader';
 import type { ThemeName } from '../utils/storage';
+import { feel, onFeel, type FeelDetail } from '../utils/feel';
 
 // The living background. A WebGL2 canvas that draws the current theme's
 // scene; the CSS gradient on .theme-layer underneath is what paints before
@@ -35,6 +36,44 @@ function readPalette(theme: ThemeName): AmbientPalette {
 // rate. Phones get a smaller buffer; the renderer shrinks it further by
 // itself on a GPU that cannot keep up.
 const sceneBudget = () => ({ fps: 60, scale: window.innerWidth < 720 ? 0.45 : 0.5 });
+
+/** How the scene answers each moment (see src/utils/feel.ts). */
+function answer(renderer: AmbientRenderer, { kind, x, y }: FeelDetail): void {
+  switch (kind) {
+    case 'word':
+      renderer.ripple(x, y, 0.5, 0, 0.42);
+      break;
+    case 'sentence':
+      renderer.ripple(x, y, 0.85, 1, 0.5);
+      break;
+    case 'poke':
+      renderer.ripple(x, y, 1, 1, 0.5);
+      break;
+    case 'finish':
+      renderer.ripple(x, y, 1.3, 2, 0.62);
+      renderer.bumpEnergy(0.6);
+      break;
+    case 'best':
+      renderer.ripple(x, y, 1.6, 2, 0.7);
+      renderer.bumpEnergy(1);
+      window.setTimeout(() => renderer.ripple(x, y, 1.1, 0, 0.5), 220);
+      window.setTimeout(() => renderer.ripple(x, y, 0.8, 1, 0.38), 440);
+      break;
+    case 'miss':
+      break;
+  }
+}
+
+/**
+ * A press on the scene itself, not on anything in front of it: the page
+ * background, the empty stage around the passage, Zen Mode's open sky.
+ */
+const isOpenScene = (target: EventTarget | null): boolean =>
+  target instanceof Element && (
+    target === document.body
+    || target === document.documentElement
+    || target.matches('.stage, .quote-stage, .theme-layer, .ambient-layer, .zen-stage, .zen-canvas')
+  );
 
 const AmbientLayer: React.FC = () => {
   const settings = useSettings();
@@ -72,6 +111,12 @@ const AmbientLayer: React.FC = () => {
     const onVisibility = () => {
       if (document.hidden) renderer.stop(); else renderer.start();
     };
+    const offFeel = onFeel((detail) => answer(renderer, detail));
+    const onPress = (e: PointerEvent) => {
+      if (e.button !== 0 || !isOpenScene(e.target)) return;
+      feel('poke', e.clientX / window.innerWidth, e.clientY / window.innerHeight);
+    };
+    window.addEventListener('pointerdown', onPress, { passive: true });
     window.addEventListener('resize', onResize);
     window.addEventListener('pointermove', onMove, { passive: true });
     window.addEventListener('keydown', onKey, { capture: true, passive: true });
@@ -81,6 +126,8 @@ const AmbientLayer: React.FC = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('keydown', onKey, { capture: true });
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pointerdown', onPress);
+      offFeel();
       renderer.dispose();
       rendererRef.current = null;
     };

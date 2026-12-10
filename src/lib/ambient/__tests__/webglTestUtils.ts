@@ -7,6 +7,8 @@ export interface DrawRecord {
   theme: number;
   base: number[];
   energy: number;
+  /** Strengths of the ripple slots, 0 for an empty slot. */
+  ripples: number[];
 }
 
 /** JSDOM has no WebGL implementation; exercise the real renderer at its API boundary. */
@@ -19,6 +21,7 @@ export function installWebGLHarness() {
   let theme = 0;
   let base: number[] = [];
   let energy = 0;
+  let ripples: number[] = [];
   let gpuBusy = false;
   const fences = new Set<object>();
   const gl = {
@@ -40,7 +43,10 @@ export function installWebGLHarness() {
       if (name === 'uEnergy') energy = value;
     },
     uniform3fv: (name: string, value: number[]) => { if (name === 'uBase') base = [...value]; },
-    drawArrays: () => draws.push({ width: canvas.width, height: canvas.height, time, theme, base: [...base], energy }),
+    uniform4fv: (name: string, value: ArrayLike<number>) => {
+      if (name === 'uRipple') ripples = Array.from(value).filter((_, i) => i % 4 === 3);
+    },
+    drawArrays: () => draws.push({ width: canvas.width, height: canvas.height, time, theme, base: [...base], energy, ripples: [...ripples] }),
     deleteProgram: () => {}, deleteVertexArray: () => {}, getExtension: () => null,
   };
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
