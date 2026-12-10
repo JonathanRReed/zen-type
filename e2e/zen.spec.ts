@@ -31,23 +31,144 @@ test('words commit on space, the stats bar counts them, and hiding the tab recor
 test('the typed words are saved as a draft', async ({ page }) => {
   await open(page, '/zen/');
   await page.keyboard.type('a quiet line ', { delay: 20 });
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('zt.activeDraft'))).toBeTruthy();
-  await expect.poll(() => page.evaluate(async () => {
+  await expect.poll(async () => (await draftBodies(page)).map(d => d.body)).toEqual(['a quiet line ']);
+});
+
+test('Backspace brings back the last drifting word and rolls back an already saved commit', async ({ page }) => {
+  await open(page, '/zen/');
+  const input = page.getByLabel('Free-flow typing input');
+  await page.keyboard.insertText('hold ');
+  await page.keyboard.insertText('lantern');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await draftBodies(page))[0]?.body).toBe('hold lantern\n');
+
+  await page.keyboard.press('Backspace');
+  await expect(input).toHaveValue('lantern');
+  await expect(page.getByText('Brought back: lantern')).toBeAttached();
+  await expect.poll(async () => (await draftBodies(page))[0]?.body).toBe('hold ');
+
+  await page.keyboard.press(',');
+  await expect(input).toHaveValue('');
+  await page.keyboard.press('Control+z');
+  await expect(input).toHaveValue('lantern');
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('s ');
+  await expect.poll(async () => (await draftBodies(page))[0]?.body).toBe('hold lanterns ');
+});
+
+test('spelling with an IME holds punctuation until composition ends', async ({ page }) => {
+  await open(page, '/zen/');
+  const input = page.getByLabel('Free-flow typing input');
+  const ime = await page.context().newCDPSession(page);
+  await ime.send('Input.imeSetComposition', { text: 'あかり,', selectionStart: 4, selectionEnd: 4 });
+  await expect(input).toHaveValue('あかり,');
+  await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  await expect(input).toHaveValue('あかり,');
+  await ime.send('Input.insertText', { text: 'あかり,' });
+  await expect(input).toHaveValue('');
+  await page.keyboard.press('Meta+z');
+  await expect(input).toHaveValue('あかり');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await draftBodies(page))[0]?.body).toBe('あかり\n');
+});
+
+test('Done for now saves the unfinished word and opens the exact draft', async ({ page }) => {
+  await open(page, '/zen/');
+  await page.keyboard.insertText('paper ');
+  await expect.poll(async () => (await draftBodies(page))[0]?.body).toBe('paper ');
+  const activeId = await page.evaluate(() => localStorage.getItem('zt.activeDraft'));
+  await page.evaluate(async () => {
     const req = indexedDB.open('ZenTypeDrafts');
     const db = await new Promise<IDBDatabase>((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
-    try {
-      if (!db.objectStoreNames.contains('drafts')) return false;
-      const tx = db.transaction('drafts', 'readonly');
-      const all = await new Promise<Array<{ body: string }>>((resolve, reject) => {
-        const r = tx.objectStore('drafts').getAll();
-        r.onsuccess = () => resolve(r.result as Array<{ body: string }>);
-        r.onerror = () => reject(r.error);
-      });
-      return all.some(draft => draft.body.startsWith('a quiet line'));
-    } finally {
-      db.close();
-    }
-  })).toBe(true);
+    const tx = db.transaction('drafts', 'readwrite');
+    const now = Date.now();
+    tx.objectStore('drafts').add({ id: 'other', title: 'Other draft', body: 'Unrelated writing', createdAt: now, updatedAt: now + 60_000 });
+    localStorage.setItem('zt.activeDraft', 'other');
+    await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); });
+    db.close();
+  });
+  await page.keyboard.insertText('lantern');
+  const finish = page.getByRole('button', { name: 'Done for now' });
+  await finish.focus();
+  await finish.press('Enter');
+  await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Draft editor')).toHaveValue('paper lantern');
+  expect(await page.evaluate(() => localStorage.getItem('zt.activeDraft'))).toBe(activeId);
+  expect((await draftBodies(page)).map(d => d.body).sort()).toEqual(['Unrelated writing', 'paper lantern']);
+});
+
+test('a stalled draft write times out and Done for now retries the same text', async ({ page }) => {
+  await open(page, '/zen/');
+  await page.keyboard.insertText('paper ');
+  await expect.poll(async () => (await draftBodies(page))[0]?.body).toBe('paper ');
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args: Parameters<typeof put>) {
+      IDBObjectStore.prototype.put = put;
+      if (this.name === 'drafts') return {} as IDBRequest;
+      return put.apply(this, args);
+    };
+  });
+  await page.keyboard.insertText('lantern');
+  await page.evaluate(() => window.dispatchEvent(new Event('zenFinishSitting')));
+  await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Could not finish saving your draft');
+  await expect(page.getByLabel('Draft editor')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Done for now' }).click();
+  await expect(page.getByLabel('Draft editor')).toHaveValue('paper lantern');
+});
+
+test('a recent draft is offered on return, and Start blank keeps it separate', async ({ page }) => {
+  await open(page, '/zen/');
+  await page.keyboard.insertText('paper lantern');
+  await page.getByRole('button', { name: 'Done for now' }).click();
+  await expect(page.getByLabel('Draft editor')).toHaveValue('paper lantern');
+
+  await open(page, '/zen/');
+  const offer = page.getByRole('group', { name: 'Return to a draft' });
+  await expect(offer.getByRole('button', { name: /Continue Zen session, .*\(2 words\)/ })).toBeVisible();
+  await expect(offer).not.toContainText('paper lantern');
+  await offer.getByRole('button', { name: 'Start blank' }).click();
+  const input = page.getByLabel('Free-flow typing input');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('');
+  await expect(offer).toHaveCount(0);
+
+  await page.keyboard.insertText('another draft');
+  await page.getByRole('button', { name: 'Done for now' }).click();
+  await expect(page.getByLabel('Draft editor')).toHaveValue('another draft');
+  expect((await draftBodies(page)).map(d => d.body).sort()).toEqual(['another draft', 'paper lantern']);
+});
+
+test('continuing keeps the earlier text whole through take-back and recommit', async ({ page }) => {
+  await open(page, '/zen/');
+  await page.keyboard.insertText('paper ');
+  await expect.poll(async () => (await draftBodies(page))[0]?.body).toBe('paper ');
+
+  await open(page, '/zen/');
+  await page.getByRole('button', { name: /Continue Zen session/ }).click();
+  await page.keyboard.insertText('lantern.');
+  await expect.poll(async () => (await draftBodies(page))[0]?.body).toBe('paper \n\nlantern.');
+  await page.keyboard.press('Backspace');
+  await expect(page.getByLabel('Free-flow typing input')).toHaveValue('lantern');
+  await expect.poll(async () => (await draftBodies(page))).toMatchObject([{ body: 'paper ' }]);
+  await page.getByRole('button', { name: 'Done for now' }).click();
+  await expect(page.getByLabel('Draft editor')).toHaveValue('paper \n\nlantern');
+});
+
+test('Backspace and undo leave the draft alone after its mark fades', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => localStorage.setItem('zt.settings', JSON.stringify({ fadeSec: 2 })));
+  await open(page, '/zen/');
+  await page.keyboard.insertText('ink ');
+  await expect.poll(async () => (await draftBodies(page))[0]?.body).toBe('ink ');
+  // The mark lasts at most two seconds plus 0.3 seconds per character.
+  await page.clock.fastForward(3100);
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Control+z');
+  await expect(page.getByLabel('Free-flow typing input')).toHaveValue('');
+  await page.getByRole('button', { name: 'Done for now' }).click();
+  await expect(page.getByLabel('Draft editor')).toHaveValue('ink ');
 });
 
 test('reset session from the pause menu records and reloads', async ({ page }) => {
@@ -139,12 +260,17 @@ async function draftBodies(page: Page): Promise<Array<{ title: string; body: str
   return page.evaluate(async () => {
     const req = indexedDB.open('ZenTypeDrafts');
     const db = await new Promise<IDBDatabase>((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
-    const tx = db.transaction('drafts', 'readonly');
-    return new Promise<Array<{ title: string; body: string }>>((resolve, reject) => {
-      const r = tx.objectStore('drafts').getAll();
-      r.onsuccess = () => resolve(r.result as Array<{ title: string; body: string }>);
-      r.onerror = () => reject(r.error);
-    });
+    try {
+      if (!db.objectStoreNames.contains('drafts')) return [];
+      const tx = db.transaction('drafts', 'readonly');
+      return await new Promise<Array<{ title: string; body: string }>>((resolve, reject) => {
+        const r = tx.objectStore('drafts').getAll();
+        r.onsuccess = () => resolve(r.result as Array<{ title: string; body: string }>);
+        r.onerror = () => reject(r.error);
+      });
+    } finally {
+      db.close();
+    }
   });
 }
 
@@ -184,6 +310,9 @@ test("writing to today's prompt fills the line to 100 words, and a reload keeps 
 
   await page.reload();
   await expect(page.locator('html[data-app-ready="1"]')).toHaveCount(1, { timeout: 15_000 });
+  const returnOffer = page.getByRole('group', { name: 'Return to a draft' });
+  await expect(goal).toHaveCount(0);
+  await returnOffer.getByRole('button', { name: /Continue .*\(102 words\)/ }).click();
   await expect(goal).toHaveAttribute('data-done', 'true');
   await expect(goal).toContainText('102 words');
   await expect(note).toBeVisible();
@@ -205,6 +334,7 @@ test("the prompt stays out of the way: typing hides it, and Not today is remembe
 
   await page.reload();
   await expect(page.locator('html[data-app-ready="1"]')).toHaveCount(1, { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Start blank' }).click();
   await offer.getByRole('button', { name: 'Not today' }).click();
   await expect(offer).toHaveCount(0);
   await expect(page.getByLabel('Free-flow typing input')).toBeFocused();
@@ -213,6 +343,7 @@ test("the prompt stays out of the way: typing hides it, and Not today is remembe
 
   await page.reload();
   await expect(page.locator('html[data-app-ready="1"]')).toHaveCount(1, { timeout: 15_000 });
+  await page.getByRole('button', { name: 'Start blank' }).click();
   await expect(reopen).toBeVisible();
   await expect(offer).toHaveCount(0);
   await reopen.click();

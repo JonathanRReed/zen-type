@@ -9,6 +9,7 @@ export interface Draft {
   updatedAt: number;
   snapshots: DraftSnapshot[];
   scratchpad?: string;
+  origin?: 'zen';
 }
 
 export interface DraftSnapshot {
@@ -117,7 +118,16 @@ export function getDraft(id: string): Promise<Draft | undefined> {
   });
 }
 
-export async function createDraft(title: string = 'Untitled'): Promise<Draft> {
+export function findRecentZenDraft(since: number): Promise<Draft | undefined> {
+  return inDrafts('r', async () => {
+    const draft = await db.drafts.where('updatedAt').aboveOrEqual(since).reverse()
+      .filter(draft => !!draft.body.trim() && (draft.origin === 'zen' || !!draft.title?.startsWith('Zen session, ')))
+      .first();
+    return draft ? normalizeDraft(draft) : undefined;
+  });
+}
+
+export async function createDraft(title: string = 'Untitled', origin?: Draft['origin']): Promise<Draft> {
   const now = Date.now();
   const draft: Draft = {
     id: `draft_${now}_${Math.random().toString(36).slice(2, 9)}`,
@@ -128,6 +138,7 @@ export async function createDraft(title: string = 'Untitled'): Promise<Draft> {
     updatedAt: now,
     snapshots: [],
     scratchpad: '',
+    ...(origin ? { origin } : {}),
   };
   await inDrafts('rw', () => db.drafts.add(draft));
   return draft;
@@ -137,8 +148,9 @@ export async function updateDraft(id: string, updates: Partial<Draft>): Promise<
   await inDrafts('rw', () => db.drafts.update(id, { ...updates, updatedAt: Date.now() }));
 }
 
-export function updateDraftBody(id: string, body: string): Promise<void> {
-  return updateDraft(id, { body });
+export async function updateDraftBody(id: string, body: string): Promise<void> {
+  const updated = await inDrafts('rw', () => db.drafts.update(id, { body, updatedAt: Date.now() }));
+  if (!updated) throw new Error('Draft no longer exists');
 }
 
 export function deleteDraft(id: string): Promise<void> {
