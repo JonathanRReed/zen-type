@@ -236,6 +236,19 @@ float fireflies(vec2 uv, float scale, float t, float fill) {
   return acc;
 }
 
+// The words sit on these skies. Where a backdrop runs bright, hush() presses its
+// highlights down so the ink keeps its contrast, more firmly toward the top and
+// bottom where the small print is. Each dark scene calls it before it draws its
+// stars, petals and fireflies, so those stay as bright as ever.
+vec3 hush(vec3 col, vec2 uv) {
+  float rim = smoothstep(0.2, 0.5, abs(uv.y - 0.5));
+  float knee = mix(0.16, 0.09, rim);
+  float room = mix(0.1, 0.06, rim);
+  float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  if (luma <= knee) return col;
+  return col * (knee + room * (1.0 - exp(-(luma - knee) / room))) / luma;
+}
+
 // ------------------------------------------------------------------ scenes
 // p: aspect-corrected, centred, y up (|y| <= 0.5). uv: 0..1.
 
@@ -249,6 +262,7 @@ vec3 sceneVoid(vec2 p, vec2 uv, float t, vec2 par) {
   rc = mix(rc, vec3(0.95, 0.55, 0.62), 0.35 * smoothstep(0.55, 0.85, band));
   col += rc * rc * ribbon * (0.5 + 0.2 * uEnergy);
   col += uAccent * 0.035 * fbm(q * 0.8 + 3.0);
+  col = hush(col, uv);
   col += uText * stars(p + par * 0.4, 9.0, 0.84, t) * 0.85;
   col += uText * stars(p * 1.3 + par * 0.9 + 3.0, 19.0, 0.9, t * 1.3) * 0.45;
   col += uAccent * particles(p + par * 0.2, 6.0, t, 1.0, 0.025, 0.12, 0.06, 0.3) * 0.28;
@@ -264,6 +278,7 @@ vec3 sceneCosmic(vec2 p, vec2 uv, float t, vec2 par) {
   float shape = smoothstep(0.34, 0.86, n);
   col += neb * shape * (0.5 + 0.28 * uEnergy) * (0.65 + 0.35 * (1.0 - length(p)));
   col += uAccent * 0.08 * fbm(q * 0.5 - w);
+  col = hush(col, uv);
   col += uText * stars(p + par * 0.3, 14.0, 0.8, t) * 0.7;
   col += uText * stars(p * 1.6 + par * 0.8 + 5.0, 26.0, 0.86, t * 1.2) * 0.4;
   col += uText * glints(p + par * 0.5 + 1.0, 5.0, 0.9, t) * 0.9;
@@ -297,6 +312,7 @@ vec3 sceneAurora(vec2 p, vec2 uv, float t, vec2 par) {
   float hang = smoothstep(0.35, -0.3, p.y - centre) * ray2 * ray * 0.55 * smoothstep(-0.55, 0.1, p.y);
   vec3 ac = mix(uAccent, uAccent2, smoothstep(-0.05, 0.42, p.y));
   col += ac * (curtain * 1.15 + hang) * (0.7 + 0.35 * uEnergy);
+  col = hush(col, uv);
   col += uText * stars(p + par * 0.4, 12.0, 0.87, t) * 0.5;
   col += uText * particles(p + par * 0.15, 8.0, t, -1.0, 0.03, 0.15, 0.05, 0.3) * 0.35;
   return col;
@@ -315,6 +331,7 @@ vec3 sceneOcean(vec2 p, vec2 uv, float t, vec2 par) {
   vec2 r = vec2(p.x + p.y * 0.35, p.y);
   float rays = pow(vnoise(vec2(r.x * 6.0 + t * 0.03, 1.0)), 2.2) * smoothstep(-0.2, 0.55, p.y);
   col += mix(uAccent, vec3(0.75, 0.95, 1.0), 0.3) * caus * (0.3 + 0.15 * uEnergy) + uAccent * rays * 0.16;
+  col = hush(col, uv);
   col += uText * bubbles(p + par * 0.2, 5.0, t, 0.05, 0.35) * 0.32;
   col += uAccent2 * particles(p + par * 0.35, 10.0, t, 1.0, 0.02, 0.1, 0.04, 0.3) * 0.25;
   return col;
@@ -331,6 +348,7 @@ vec3 sceneGlacier(vec2 p, vec2 uv, float t, vec2 par) {
   // Cracks in the ice: faint, slow, only near the bottom.
   vec2 vc = voronoi((p + par * 0.05) * 3.0, t * 0.15);
   col += uAccent * smoothstep(0.05, 0.0, vc.y - vc.x) * 0.08 * smoothstep(0.3, -0.5, p.y);
+  col = hush(col, uv);
   col += uText * particles(p + par * 0.2, 7.0, t, -1.0, 0.035, 0.18, 0.05, 0.4) * 0.45;
   col += uText * particles(p + par * 0.5 + 2.0, 13.0, t, -1.0, 0.06, 0.1, 0.03, 0.35) * 0.25;
   return col;
@@ -346,6 +364,7 @@ vec3 sceneForest(vec2 p, vec2 uv, float t, vec2 par) {
   vec3 amber = mix(uAccent2, vec3(0.95, 0.82, 0.55), 0.5);
   col += amber * shaft * (0.6 + 0.25 * uEnergy);
   col += uAccent * 0.14 * exp(-pow((p.y + 0.5) * 2.0, 2.0)) * (0.8 + 0.2 * fbm(p * 3.0 + t * 0.03));
+  col = hush(col, uv);
   float ff = fireflies(p + par * 0.25, 5.0, t, 0.42);
   col += mix(vec3(0.96, 0.76, 0.46), uAccent, 0.3) * ff * 0.9;
   col += uAccent2 * particles(p + par * 0.4, 12.0, t, 1.0, 0.02, 0.12, 0.03, 0.3) * 0.22;
@@ -358,6 +377,7 @@ vec3 sceneEmber(vec2 p, vec2 uv, float t, vec2 par) {
   col += mix(uAccent, uAccent2, 0.3) * glow * (0.28 + 0.18 * uEnergy);
   float smoke = fbm(vec2(p.x * 2.0 + par.x * 0.2, p.y * 2.0 - t * 0.07)) * smoothstep(0.6, -0.3, p.y);
   col += vec3(0.5, 0.42, 0.4) * smoke * 0.06;
+  col = hush(col, uv);
   vec2 turb = vec2(0.12 * (vnoise(vec2(p.y * 3.0 + t * 0.4, p.x * 2.0)) - 0.5), 0.0);
   float e1 = particles(p + turb + par * 0.2, 9.0, t, 1.0, 0.09, 0.2, 0.035, 0.4);
   float e2 = particles(p + turb * 0.5 + par * 0.4 + 3.0, 16.0, t, 1.0, 0.13, 0.15, 0.022, 0.35);
@@ -369,6 +389,7 @@ vec3 sceneSakura(vec2 p, vec2 uv, float t, vec2 par) {
   vec3 col = mix(uBase * 0.85, mix(uBase, uAccent, 0.33), pow(uv.y, 1.2));
   col += uAccent * 0.16 * exp(-length((p - vec2(-0.42, 0.26) + par * 0.05) * vec2(1.0, 1.4)) * 2.2);
   col += uAccent2 * 0.12 * exp(-length(p - vec2(0.48, -0.12) + par * 0.05) * 2.0);
+  col = hush(col, uv);
   vec2 pt = petals(p + par * 0.2, 5.0, t, 0.04, 0.35);
   vec2 pt2 = petals(p + par * 0.5 + 4.0, 9.0, t, 0.06, 0.3);
   vec3 pink = mix(uAccent, vec3(1.0, 0.82, 0.88), 0.35);

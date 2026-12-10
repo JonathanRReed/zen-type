@@ -232,7 +232,7 @@ html.theme-washi {
   --theme-accent: #2f4b7c;
   --theme-accent-2: #b8402a;
   --ink-soft: color-mix(in oklab, var(--ink) 84%, transparent);
-  --ink-faint: color-mix(in oklab, var(--ink) 64%, transparent);
+  --ink-faint: color-mix(in oklab, var(--ink) 68%, transparent);
   --ink-inverse: #f6f1e7;
   --sheet: #f7f3ea;
   --sheet-shadow: 0 24px 60px -28px rgb(70 56 30 / 0.4);

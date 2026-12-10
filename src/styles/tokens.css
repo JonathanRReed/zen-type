@@ -138,7 +138,7 @@
   /* Ink: the one text colour, at five strengths. */
   --ink: var(--rp-text);
   --ink-soft: color-mix(in oklab, var(--ink) 76%, transparent);
-  --ink-faint: color-mix(in oklab, var(--ink) 52%, transparent);
+  --ink-faint: color-mix(in oklab, var(--ink) 56%, transparent);
   --ink-line: color-mix(in oklab, var(--ink) 22%, transparent);
   --ink-ghost: color-mix(in oklab, var(--ink) 12%, transparent);
   --ink-wash: color-mix(in oklab, var(--ink) 8%, transparent);
