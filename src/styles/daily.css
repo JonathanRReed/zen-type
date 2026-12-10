@@ -1,19 +1,19 @@
 @layer components {
   /* The quote controls belong to Quote mode. The second pause-menu row
      in that mode is the custom-text action. */
-  [data-daily] :is(#header-new-quote, #header-custom-quote),
   [data-daily] .hints > li:first-child,
   [data-daily] .menu-rows > li:nth-child(2),
+  [data-daily] .tally > div:has(.is-streak),
   [data-daily]:has(.daily-stage.is-complete) .menu-rows > li:has(.menu-row-danger) {
     display: none;
   }
 
   .daily-stage {
-    padding-top: clamp(7rem, 24vh, 16rem);
+    padding-top: clamp(7rem, 19vh, 15rem);
   }
 
   .daily-stage.is-complete {
-    padding-bottom: 3rem;
+    padding-bottom: 7rem;
   }
 
   .daily-stage > * {
@@ -62,6 +62,13 @@
   }
 
   .daily-result .result-figures dt {
+    color: var(--ink-soft);
+  }
+
+  .daily-complete {
+    width: fit-content;
+    margin-bottom: 0.6rem;
+    font: 1.05rem/1.4 var(--voice-font);
     color: var(--ink-soft);
   }
 
@@ -123,12 +130,12 @@
     to { transform: translateY(0); opacity: 1; }
   }
 
-  .daily-actions {
+  .daily-actions,
+  .daily-links {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0 1rem;
-    margin-top: 0.55rem;
   }
 
   .daily-actions .daily-copy {
@@ -136,8 +143,65 @@
     color: var(--ink);
   }
 
+  .daily-share {
+    margin-top: 1rem;
+  }
+
+  .daily-share-preview {
+    display: grid;
+    justify-items: start;
+    row-gap: 0.2rem;
+    color: var(--ink-soft);
+    font: 1rem/1.3 var(--voice-font);
+    user-select: text;
+  }
+
+  .daily-share-grid,
+  .daily-share-symbol {
+    color: var(--ink);
+    font-family: monospace;
+  }
+
+  .daily-share-grid {
+    display: grid;
+    font-size: 0.85rem;
+    line-height: 1.2;
+    white-space: pre;
+  }
+
+  .daily-share-url {
+    overflow-wrap: anywhere;
+  }
+
+  .daily-share-url span {
+    white-space: nowrap;
+  }
+
+  .daily-share-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 0.85rem;
+    margin-top: 0.15rem;
+    font: 0.8rem/1.35 var(--ui-font);
+  }
+
+  .daily-speed {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 44px;
+    color: var(--ink-soft);
+    cursor: pointer;
+    font: 0.9rem/1.25 var(--ui-font);
+  }
+
+  .daily-speed input {
+    accent-color: var(--theme-accent);
+  }
+
   .daily-share-text {
-    flex: 0 0 100%;
+    display: block;
+    width: 100%;
     margin-block: 0.2rem 0.45rem;
     border-bottom: 1px solid var(--ink-line);
     color: var(--ink);
@@ -147,14 +211,12 @@
 
   .daily-next,
   .daily-practice,
-  .daily-guess-note,
   .daily-save-note {
     font: 1rem/1.4 var(--voice-font);
     color: var(--ink-soft);
   }
 
-  .daily-practice,
-  .daily-guess-note {
+  .daily-practice {
     margin-top: 0.65rem;
   }
 
@@ -170,7 +232,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .daily-next span {
+  .daily-next time {
     white-space: nowrap;
   }
 
@@ -229,7 +291,7 @@
     background: var(--rp-base);
   }
 
-  .daily-day:is(:hover, :focus-visible)::before {
+  a.daily-day:is(:hover, :focus-visible)::before {
     outline: 1px solid var(--theme-accent);
     outline-offset: 3px;
   }
@@ -251,12 +313,16 @@
 
   @media (max-width: 600px) {
     .daily-stage {
-      padding-top: clamp(6.5rem, 22vh, 13rem);
+      padding-top: clamp(6.5rem, 16vh, 10rem);
       padding-bottom: 3rem;
     }
 
     .daily-guesses {
       gap: 0 1rem;
+    }
+
+    .daily-links {
+      column-gap: 0.65rem;
     }
 
     .daily-calendar {

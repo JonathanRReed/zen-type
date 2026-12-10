@@ -47,7 +47,7 @@ const newQuote = (e: React.MouseEvent<HTMLButtonElement>) => {
 };
 
 /**
- * One underline under the two modes. It rests on the current page and slides to
+ * One underline under the modes. It rests on the current page and slides to
  * whichever tab the pointer or keyboard is on, showing where a click will go.
  */
 function useModeLine() {
@@ -90,7 +90,7 @@ function useModeLine() {
 }
 
 interface SiteHeaderProps {
-  mode: 'zen' | 'quote';
+  mode: 'zen' | 'quote' | 'daily';
 }
 
 const SiteHeader: React.FC<SiteHeaderProps> = ({ mode }) => {
@@ -134,6 +134,7 @@ const SiteHeader: React.FC<SiteHeaderProps> = ({ mode }) => {
         <nav ref={navRef} aria-label="Mode" className="modes">
           <a href="/quote/" aria-current={mode === 'quote' ? 'page' : undefined} {...preview}>Quote</a>
           <a href="/zen/" aria-current={mode === 'zen' ? 'page' : undefined} {...preview}>Zen</a>
+          <a href="/daily/" aria-current={mode === 'daily' ? 'page' : undefined} {...preview}>Daily</a>
           <i ref={lineRef} className="modes-line" aria-hidden="true" />
         </nav>
       </div>

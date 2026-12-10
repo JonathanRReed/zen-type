@@ -31,14 +31,14 @@ class Isolate extends Component<{ children: ReactNode }, { failed: boolean }> {
 // list, drafts, progress, the global keys and the one-time hint. They talk to
 // the rest of the app through window events, so they can share one island
 // (one React root and one request) instead of six.
-const AppOverlays: React.FC<{ mode: 'zen' | 'quote' }> = ({ mode }) => (
+const AppOverlays: React.FC<{ mode: 'zen' | 'quote'; daily?: boolean }> = ({ mode, daily }) => (
   <>
     <GlobalShortcuts />
     <Isolate><PauseMenu mode={mode} /></Isolate>
     <Isolate><HelpSheet /></Isolate>
     <Isolate><ArchiveOverlay /></Isolate>
     <Isolate><ProgressOverlay /></Isolate>
-    <Isolate><FirstRunHint mode={mode} /></Isolate>
+    {!daily && <Isolate><FirstRunHint mode={mode} /></Isolate>}
   </>
 );
 

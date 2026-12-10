@@ -20,6 +20,26 @@ export interface Rhythm {
   offsets: number[];
 }
 
+function medianWpm(values: readonly (number | null)[]): number | null {
+  const speeds = values.filter((wpm): wpm is number => wpm !== null && Number.isFinite(wpm) && wpm > 0)
+    .sort((a, b) => a - b);
+  const middle = Math.floor(speeds.length / 2);
+  if (!speeds.length) return null;
+  return speeds.length % 2 ? speeds[middle]! : (speeds[middle - 1]! + speeds[middle]!) / 2;
+}
+
+export function buildRhythmGrid(speeds: readonly (number | null)[]): string {
+  const median = medianWpm(speeds);
+  return Array.from({ length: 10 }, (_, i) => {
+    const group = speeds.slice(Math.floor(i * speeds.length / 10), Math.floor((i + 1) * speeds.length / 10));
+    const groupMedian = medianWpm(group);
+    if (median === null || groupMedian === null) return '·';
+    const ratio = groupMedian / median;
+    if (ratio < 0.8) return '▁';
+    return ratio < 1.2 ? '▄' : '█';
+  }).join('');
+}
+
 export function analyzeRhythm(text: string, keys: readonly TimedKey[]): Rhythm {
   const firstKeyAt = keys[0]?.at ?? 0;
   const offsets = new Array<number>(text.length).fill(0);
