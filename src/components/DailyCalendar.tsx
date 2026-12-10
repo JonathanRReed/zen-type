@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
-import { DAILY_START, dailyDateKey, dailyMidnight, type DailyLog } from '../utils/daily';
+import { DAILY_START, dailyDateKey, dailyMidnight, writerGuessLine, type DailyLog } from '../utils/daily';
 
 const DATE_FORMAT = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 const DAYS = 56;
@@ -19,7 +19,7 @@ export default function DailyCalendar({ today, log, authors, showStats }: {
     const key = dailyDateKey(date);
     const run = log[key]?.passage;
     const author = run && run.guess !== null ? authors.get(run.id) : undefined;
-    const details = run ? [showStats && `${run.wpm} wpm`, author, run.playedLate && 'Played late']
+    const details = run ? [showStats && `${run.wpm} wpm`, author, run.guess === 'right' && writerGuessLine(run), run.playedLate && 'Played late']
       .filter(Boolean).join(', ') || 'Passage complete' : 'No run';
     return { key, name: DATE_FORMAT.format(date), details, run };
   });
@@ -46,7 +46,7 @@ export default function DailyCalendar({ today, log, authors, showStats }: {
             data-astro-reload
             ref={element => { links.current[index] = element; }}
             className="daily-day"
-            aria-label={`${name}, ${details}${run?.guess === 'right' ? ', writer guessed' : ''}`}
+            aria-label={`${name}, ${details}`}
             aria-current={key === today ? 'date' : undefined}
             data-played={run ? '' : undefined}
             data-guessed={run?.guess === 'right' ? '' : undefined}

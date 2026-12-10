@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { expectProgress, finishOneQuote, localJSON, markSeen, open, readQuote, typeQuote } from './helpers';
 import type { DailyLog } from '../src/utils/daily';
 import type { SessionRecord } from '../src/utils/storage';
+import { writerClues } from '../src/data/writers';
 
 test.use({ timezoneId: 'America/Chicago' });
 
@@ -9,11 +11,22 @@ const key = '2026-12-10';
 const author = 'Lao Tzu';
 const resultName = 'Passage complete';
 const gridRow = /^[▁▄█·]( [▁▄█·]){4}$/u;
+const thursdayPassage = 'Let it be still, and it will gradually become clear.';
 
 async function revealWriter(page: Page) {
   const guess = page.getByRole('region', { name: 'Guess the writer' });
-  await guess.getByRole('button').first().click();
-  await expect(page.getByRole('region', { name: resultName })).toBeVisible();
+  const result = page.getByRole('region', { name: resultName });
+  await expect(guess.or(result)).toBeVisible();
+  for (let i = 0; i < 3 && await guess.isVisible(); i++) {
+    await guess.locator('button:not(:disabled)').first().click();
+    await expect(guess.locator('button:disabled').nth(i).or(result)).toBeVisible();
+  }
+  await expect(result).toBeVisible();
+}
+
+async function typeItPlain(page: Page) {
+  await page.getByRole('button', { name: 'Type it plain' }).click();
+  await expect(page.locator('[data-typing-surface]')).toBeFocused();
 }
 
 test.beforeEach(async ({ page }) => {
@@ -35,7 +48,11 @@ test('saves the first daily, reveals the writer once, and shares without spoiler
   });
 
   await open(page, '/daily/');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Type it plain' })).toBeFocused();
+  await page.keyboard.press('Enter');
   const passage = await readQuote(page);
+  expect(passage).toBe(thursdayPassage);
   await expect(page.getByText('No. 1', { exact: true })).toBeVisible();
   await expect(page.getByText(author, { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'New quote' })).toHaveCount(0);
@@ -73,6 +90,7 @@ test('saves the first daily, reveals the writer once, and shares without spoiler
   await expect(calendar.getByRole('link')).toHaveCount(1);
   const today = calendar.locator('[aria-current="date"]');
   await expect(today).toHaveAttribute('data-guessed', '');
+  await expect(today).toHaveAccessibleName(/Writer on the 1st guess/u);
   await expect(today).toHaveAttribute('href', '#2026-12-10');
   await today.focus();
   await expect(calendar.getByText(author, { exact: false })).toBeVisible();
@@ -88,7 +106,8 @@ test('saves the first daily, reveals the writer once, and shares without spoiler
     'Zen Typer · Daily Passage No. 1 · 2026-12-10',
     expect.stringMatching(gridRow),
     expect.stringMatching(gridRow),
-    'Writer guessed',
+    'Writer on the 1st guess',
+    expect.stringMatching(/^Slowest at word (?:[2-9]|10) of 10$/u),
     'https://zentype.jonathanrreed.com/daily/#2026-12-10',
   ]);
   expect(share).not.toMatch(/wpm|%/iu);
@@ -98,7 +117,9 @@ test('saves the first daily, reveals the writer once, and shares without spoiler
   for (const word of excluded) expect(sharedWords).not.toContain(word);
 
   const first = (await localJSON<DailyLog>(page, 'zt.daily'))?.[key]?.passage;
-  expect(first).toMatchObject({ guess: 'right', practice: 0 });
+  expect(first).toMatchObject({ guess: 'right', tries: 1, practice: 0 });
+  const expectedWord = passage.split(' ')[first!.slowest!.word - 1]!.replace(/[,.]$/u, '');
+  await expect(page.locator('.daily-result-note em')).toHaveText(expectedWord);
   expect(first?.wpm).toBeGreaterThan(0);
   expect(first?.rhythm).toMatch(/^[▁▄█·]{10}$/u);
   const includeSpeed = page.getByRole('checkbox', { name: 'Include speed' });
@@ -119,6 +140,7 @@ test('saves the first daily, reveals the writer once, and shares without spoiler
   await page.getByRole('button', { name: 'Practice again' }).click();
   await expect(page.getByText('Practice', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Type the quote shown here' })).toBeFocused();
+  await expect(page.locator('.daily-blank')).toHaveCount(0);
   await typeQuote(page, passage, 9);
   await expect(page.getByText(/^Practice run,/)).toBeVisible();
   const after = await localJSON<DailyLog>(page, 'zt.daily');
@@ -131,7 +153,7 @@ test('saves the first daily, reveals the writer once, and shares without spoiler
   await expect(page.getByRole('link', { name: "Today's passage" })).toHaveCount(0);
 });
 
-test('an incorrect guess reveals the writer and a blocked clipboard selects the share text', async ({ page }) => {
+test('unlocks two clues, keeps wrong guesses across reload, and reveals after the third miss', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { value: {
       writeText: () => Promise.reject(new DOMException('Denied', 'NotAllowedError')),
@@ -142,18 +164,45 @@ test('an incorrect guess reveals the writer and a blocked clipboard selects the 
   await page.getByRole('link', { name: "Today's passage" }).click();
   await expect(page).toHaveURL(/\/daily\/$/u);
   await expect(page.getByRole('textbox', { name: 'Type the quote shown here' })).toBeFocused();
+  await typeItPlain(page);
   await typeQuote(page, await readQuote(page));
 
   const guess = page.getByRole('region', { name: 'Guess the writer' });
-  await guess.getByRole('button').filter({ hasNotText: author }).first().click();
+  const wrong = guess.getByRole('button').filter({ hasNotText: author });
+  const [place, work] = writerClues[author]!;
+  const status = page.locator('.daily-stage > [role="status"].sr-only');
+  const firstKey = (await wrong.nth(0).getAttribute('aria-keyshortcuts'))!;
+  await page.keyboard.press(firstKey);
+  await expect(wrong.nth(0)).toBeDisabled();
+  await expect(page.locator('.daily-clues')).toHaveText(place);
+  await expect(status).toHaveText(place);
+  await expect(guess.locator('button:not(:disabled)').first()).toBeFocused();
+
+  await page.keyboard.press(firstKey);
+  await expect(status).toHaveText(place);
+  await expect(guess.locator('button:disabled')).toHaveCount(1);
+  await page.reload();
+  await expect(wrong.nth(0)).toBeDisabled();
+  await expect(guess.locator('button:not(:disabled)').first()).toBeFocused();
+  await page.keyboard.press((await wrong.nth(1).getAttribute('aria-keyshortcuts'))!);
+  await expect(status).toHaveText(work);
+  await expect(page.locator('.daily-clues li')).toHaveText([place, work]);
+  await expect(guess.locator('button:not(:disabled)')).toHaveCount(2);
+  expect((await new AxeBuilder({ page }).include('.daily-stage').analyze()).violations).toEqual([]);
+
+  await page.keyboard.press((await wrong.nth(2).getAttribute('aria-keyshortcuts'))!);
   await expect(guess).toHaveCount(0);
   await expect(page.getByText(author, { exact: true })).toBeVisible();
-  expect((await localJSON<DailyLog>(page, 'zt.daily'))?.[key]?.passage?.guess).toBe('wrong');
+  await expect(page.locator('.daily-clues li')).toHaveText([place, work]);
+  await expect(page.getByRole('heading', { name: resultName })).toBeFocused();
+  expect((await localJSON<DailyLog>(page, 'zt.daily'))?.[key]?.passage).toMatchObject({ guess: 'wrong', tries: 3 });
   await page.getByRole('button', { name: 'Copy result' }).click();
   const selected = page.getByRole('textbox', { name: 'Result text' });
   await expect(selected).toBeFocused();
-  expect(await selected.evaluate((field: HTMLTextAreaElement) => field.value.slice(field.selectionStart, field.selectionEnd)))
-    .toContain('https://zentype.jonathanrreed.com/daily/#2026-12-10');
+  const selectedText = await selected.evaluate((field: HTMLTextAreaElement) => field.value.slice(field.selectionStart, field.selectionEnd));
+  expect(selectedText).toContain('Writer revealed\nSlowest at word');
+  expect(selectedText).toContain('https://zentype.jonathanrreed.com/daily/#2026-12-10');
+  expect(selectedText).not.toContain(author);
 });
 
 test('links yesterday and records an archive finish on the day it was typed', async ({ page }) => {
@@ -170,6 +219,7 @@ test('links yesterday and records an archive finish on the day it was typed', as
   await yesterday.click();
   await expect(page).toHaveURL(/\/daily\/#2026-12-10$/u);
   await expect(page.getByText('No. 1', { exact: true })).toBeVisible();
+  await typeItPlain(page);
   const yesterdayText = await readQuote(page);
   expect(yesterdayText).not.toBe(todayText);
   await typeQuote(page, yesterdayText);
@@ -211,22 +261,66 @@ test('refreshes an idle page when it returns to the foreground after midnight', 
   await expect(page.locator('[data-typing-surface]')).toBeFocused();
 });
 
-test('pins an active passage over midnight and records the finish on the new day', async ({ page }) => {
+test('keeps a Thursday blank over midnight, accepts a different word, and saves the finish on Friday', async ({ page }) => {
   await page.clock.setSystemTime(new Date('2026-12-11T05:59:50Z'));
   await open(page, '/daily/');
-  const passage = await readQuote(page);
-  await typeQuote(page, passage.slice(0, 5));
+  const blank = page.locator('.daily-blank');
+  const passage = page.locator('.passage-text');
+  await expect(blank).toBeVisible();
+  await expect(passage).not.toContainText('gradually');
+  await typeQuote(page, thursdayPassage.slice(0, 5));
   await expectProgress(page, 5);
   await page.clock.fastForward(10_000);
   await expectProgress(page, 5);
   await expect(page.getByText('No. 1', { exact: true })).toBeVisible();
-  await typeQuote(page, passage.slice(5));
+  await expect(page.getByText('Thursday · one word is missing')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Type it plain' })).toHaveCount(0);
+  const start = thursdayPassage.indexOf('gradually');
+  await typeQuote(page, thursdayPassage.slice(5, start));
+  await expect(blank).toHaveAttribute('data-current', '');
+  await typeQuote(page, 'slowlt');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('y');
+  await expectProgress(page, start);
+  await expect(blank).toHaveText('slowly');
+  await page.keyboard.press('Space');
+  const nextWord = thursdayPassage.indexOf('become');
+  await expectProgress(page, nextWord);
+  await expect(blank.locator('.daily-blank-answer')).toHaveText('gradually');
+  await typeQuote(page, thursdayPassage.slice(nextWord));
   await revealWriter(page);
   await expect(page.getByText(/A new passage tomorrow/u)).toHaveCount(0);
   expect((await localJSON<DailyLog>(page, 'zt.daily'))?.[key]?.passage)
-    .toMatchObject({ playedLate: false, finishedOn: '2026-12-11' });
+    .toMatchObject({ playedLate: false, finishedOn: '2026-12-11', accuracy: 100, blank: { word: 'slowly', found: false } });
+  await expect(page.getByText('You wrote slowly. The writer used gradually.')).toBeVisible();
+  const preview = page.getByRole('figure', { name: 'Share preview' });
+  await expect(preview).toContainText('Wrote my own word');
+  await expect(preview).not.toContainText(/gradually|slowly/u);
   await page.getByRole('link', { name: "Today's passage" }).click();
   await expect(page.getByText('No. 2', { exact: true })).toBeVisible();
+});
+
+test('matches the blank without case and shows a still reveal under reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, '/daily/');
+  const nextWord = thursdayPassage.indexOf('become');
+  await typeQuote(page, thursdayPassage.slice(0, nextWord).replace('gradually', 'GRADUALLY'));
+  const blank = page.locator('.daily-blank');
+  await expect(blank).toHaveAttribute('data-found', '');
+  await expect(blank.locator('.daily-blank-answer')).toHaveCSS('animation-name', 'none');
+  await typeQuote(page, thursdayPassage.slice(nextWord));
+  const guess = page.getByRole('region', { name: 'Guess the writer' });
+  const wrong = guess.getByRole('button').filter({ hasNotText: author });
+  await wrong.nth(0).click();
+  await expect(wrong.nth(0)).toBeDisabled();
+  await wrong.nth(1).click();
+  await expect(wrong.nth(1)).toBeDisabled();
+  await guess.getByRole('button', { name: author }).click();
+  await expect(page.getByText("You found the writer's word.")).toBeVisible();
+  const preview = page.getByRole('figure', { name: 'Share preview' });
+  await expect(preview).toContainText('Found the missing word');
+  await expect(preview).toContainText('Writer on the 3rd guess');
+  await expect(preview).not.toContainText(/gradually|Lao Tzu/iu);
 });
 
 test('keeps the result shareable when the browser blocks local storage', async ({ page, context }) => {
@@ -238,6 +332,7 @@ test('keeps the result shareable when the browser blocks local storage', async (
     } });
   });
   await open(page, '/daily/');
+  await typeItPlain(page);
   await typeQuote(page, await readQuote(page));
   await revealWriter(page);
   await expect(page.getByText('This run could not be saved in this browser.')).toBeVisible();
@@ -255,7 +350,10 @@ test.describe('on a touch viewport', () => {
     await page.addInitScript(() => {
       localStorage.setItem('zt.daily', JSON.stringify({
         '2026-12-10': {
-          passage: { id: 'lao-tzu-08', wpm: 72, accuracy: 98, seconds: 12, guess: 'right', rhythm: [68, 76], practice: 0 },
+          passage: {
+            id: 'lao-tzu-08', wpm: 72, accuracy: 98, seconds: 12, guess: 'right', rhythm: [68, 76], practice: 0,
+            tries: 2, slowest: { word: 5, total: 10 }, blank: { word: 'slowly', found: false },
+          },
         },
       }));
       Object.defineProperty(navigator, 'share', { value: ({ text }: ShareData) => {
@@ -277,8 +375,8 @@ test.describe('on a touch viewport', () => {
     const before = await next.boundingBox();
     await page.getByRole('button', { name: 'Share', exact: true }).tap();
     const shared = await page.evaluate(() => sessionStorage.getItem('shared'));
-    expect(shared).toContain('Writer guessed');
-    expect(shared).not.toContain('wpm');
+    expect(shared).toContain('Writer on the 2nd guess\nSlowest at word 5 of 10\nWrote my own word');
+    expect(shared).not.toMatch(/wpm|slowly|gradually/u);
     await page.clock.fastForward(60_000);
     await expect(next).toHaveText('A new passage tomorrow. 12:00 AM local time.');
     expect(await next.boundingBox()).toEqual(before);

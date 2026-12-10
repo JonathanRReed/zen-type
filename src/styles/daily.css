@@ -121,6 +121,76 @@
     color: var(--ink-soft);
   }
 
+  .daily-guess:disabled {
+    opacity: 0.5;
+    cursor: default;
+    text-decoration: line-through;
+  }
+
+  .daily-clues,
+  .daily-result-note {
+    color: var(--ink-soft);
+    font: 1rem/1.4 var(--voice-font);
+  }
+
+  .daily-clues {
+    display: grid;
+    gap: 0.25rem;
+    margin-top: 0.6rem;
+  }
+
+  .daily-result-note {
+    margin-top: 0.45rem;
+    overflow-wrap: anywhere;
+  }
+
+  .daily-plain {
+    width: min(100%, 43rem);
+    margin-top: 0.5rem;
+  }
+
+  .daily-stage .passage-text:has(.daily-blank) {
+    line-height: 1.68;
+  }
+
+  .daily-blank {
+    position: relative;
+    display: inline-block;
+    min-height: 1em;
+    max-inline-size: 100%;
+    border-bottom: 1px solid var(--ink-soft);
+    vertical-align: -0.16em;
+  }
+
+  .daily-blank[data-current],
+  .daily-blank[data-found] {
+    border-color: var(--theme-accent);
+  }
+
+  .daily-blank-word {
+    display: block;
+    overflow: hidden;
+    color: var(--ink);
+    font-style: italic;
+    line-height: 1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .daily-blank-answer {
+    position: absolute;
+    bottom: 100%;
+    inset-inline-start: 0;
+    width: max-content;
+    color: var(--ink);
+    font: 0.55em/1.1 var(--voice-font);
+    animation: daily-reveal 240ms var(--ease-out) both;
+  }
+
+  .daily-blank[data-found] .daily-blank-answer {
+    color: color-mix(in oklab, var(--theme-accent) 65%, var(--ink));
+  }
+
   .daily-reveal {
     animation: daily-reveal 240ms var(--ease-out) both;
   }
@@ -307,8 +377,15 @@
     white-space: nowrap;
   }
 
-  html[data-motion='off'] .daily-reveal {
+  html[data-motion='off'] :is(.daily-reveal, .daily-blank-answer) {
     animation: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .daily-reveal,
+    .daily-blank-answer {
+      animation: none;
+    }
   }
 
   @media (max-width: 600px) {

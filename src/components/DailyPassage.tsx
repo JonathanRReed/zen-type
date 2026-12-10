@@ -3,10 +3,11 @@ import DailyCalendar from './DailyCalendar';
 import DailyShare from './DailyShare';
 import PassageCredit from './PassageCredit';
 import QuoteTyper from './QuoteTyper';
+import { writerClues } from '../data/writers';
 import { useSettings } from '../hooks/useSettings';
 import {
-  DAILY_START, dailyDateKey, dailyMidnight, dailyNumber, dailyWriters,
-  pickDailyPassage, readDaily, recordDailyFinish, resolveDailyDate, updateDailyPassage, type DailyRun,
+  DAILY_START, dailyDateKey, dailyMidnight, dailyNumber, dailySlowest, dailyWriters,
+  pickDailyBlank, pickDailyPassage, readDaily, recordDailyFinish, resolveDailyDate, updateDailyPassage, type DailyRun,
 } from '../utils/daily';
 import { feelAt } from '../utils/feel';
 import { markInteractiveReady } from '../utils/interactiveReady';
@@ -87,40 +88,56 @@ function DailyEntry({ today, hash, quotes, onFinishDay }: {
   const number = dailyNumber(date);
   const start = () => pinDate(date);
   const [practice, setPractice] = useState(false);
+  const [plainDate, setPlainDate] = useState<string>();
   const [lastPractice, setLastPractice] = useState<DailyRun | null>(null);
   const [saved, setSaved] = useState(true);
   const [reveal, setReveal] = useState(false);
   const [finishedHere, setFinishedHere] = useState(false);
   const guessButtons = useRef<HTMLDivElement>(null);
+  const guessPending = useRef(false);
   const resultHeading = useRef<HTMLHeadingElement>(null);
 
   const run = log[date]?.passage;
   const passage = selected.kind === 'passage' ?
     (run && quotes.find(quote => quote.id === run.id)) || pickDailyPassage(quotes, number) : undefined;
   const writers = passage ? dailyWriters(quotes, passage, number) : [];
+  const scheduledBlank = passage && pickDailyBlank(date, passage);
+  const blank = practice || plainDate === date ? undefined : scheduledBlank;
   const guessing = !!run && run.guess === null && !practice;
   const resultVisible = !!run && !practice;
+  const missed = run?.misses?.length ?? 0;
+  const remaining = 3 - missed;
+  const clues = passage ? writerClues[passage.author]?.slice(0, missed) : undefined;
 
   useEffect(() => {
-    if (guessing) guessButtons.current?.querySelector('button')?.focus();
+    if (guessing) guessButtons.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
     else if (finishedHere && resultVisible) resultHeading.current?.focus({ preventScroll: true });
-  }, [finishedHere, guessing, resultVisible]);
+  }, [finishedHere, guessing, missed, resultVisible]);
 
   const guess = async (writer: string, button: HTMLButtonElement) => {
-    if (!passage || !run) return;
-    const answer = writer === passage.author ? 'right' : 'wrong';
-    let landed = false;
-    const next = await updateDailyPassage(date, previous => {
-      const initial = previous ?? run;
-      if (initial.guess !== null) return initial;
-      landed = true;
-      return { ...initial, guess: answer };
-    }, saved ? undefined : run);
-    if (landed) feelAt(answer === 'right' ? 'best' : 'finish', button);
-    setFinishedHere(true);
-    setReveal(landed);
-    setSaved(next.saved);
-    setLog(next.log);
+    if (!passage || !run || guessPending.current) return;
+    guessPending.current = true;
+    try {
+      const correct = writer === passage.author;
+      let landed = false;
+      const next = await updateDailyPassage(date, previous => {
+        const initial = previous ?? run;
+        const misses = initial.misses ?? [];
+        if (initial.guess !== null || misses.includes(writer)) return initial;
+        const tries = misses.length + 1;
+        landed = true;
+        if (correct) return { ...initial, guess: 'right', tries };
+        return { ...initial, misses: [...misses, writer], guess: tries >= 3 ? 'wrong' : null, tries };
+      }, saved ? undefined : run);
+      const revealed = next.log[date]?.passage?.guess != null;
+      if (landed && revealed) feelAt(correct ? 'best' : 'finish', button);
+      setFinishedHere(true);
+      setReveal(landed && revealed);
+      setSaved(next.saved);
+      setLog(next.log);
+    } finally {
+      guessPending.current = false;
+    }
   };
 
   const onGuessKey = useEffectEvent((event: KeyboardEvent) => {
@@ -130,7 +147,7 @@ function DailyEntry({ today, hash, quotes, onFinishDay }: {
     const index = Number(event.key) - 1;
     const button = guessButtons.current?.querySelectorAll('button')[index];
     const writer = writers[index];
-    if (!button || !writer) return;
+    if (!button || !writer || button.disabled) return;
     event.preventDefault();
     void guess(writer, button);
   });
@@ -142,12 +159,20 @@ function DailyEntry({ today, hash, quotes, onFinishDay }: {
     return () => window.removeEventListener('keydown', onKey);
   }, [guessing]);
 
-  const finish = async (summary: SessionSummary, rhythm: Rhythm) => {
+  const finish = async (summary: SessionSummary, rhythm: Rhythm, blankWord?: string) => {
     if (!passage) return;
     pinDate(date);
     onFinishDay(dailyDateKey());
-    const next = await recordDailyFinish(date, { ...summary, quoteId: passage.id },
-      rhythm.words.map(word => word.wpm), writers.length === 4, run);
+    const next = await recordDailyFinish(
+      date,
+      { ...summary, quoteId: passage.id },
+      rhythm.words.map((word, index) => index === blank?.index ? null : word.wpm),
+      writers.length === 4,
+      {
+        ...(run ? { unsaved: run } : {}),
+        ...(blank && blankWord ? { blank: { word: blankWord, found: blankWord.toLowerCase() === blank.word } } : {}),
+      },
+    );
     setSaved(next.saved);
     setLog(next.log);
     setLastPractice(next.practiceRun);
@@ -182,17 +207,22 @@ function DailyEntry({ today, hash, quotes, onFinishDay }: {
       Daily Passage <span>No. {number}</span>
       {date !== today && <time dateTime={date}>{DATE_FORMAT.format(dailyMidnight(date, 0))}</time>}
       {practice && <span>Practice</span>}
+      {!resultVisible && blank && <span>Thursday · one word is missing</span>}
     </p>
   );
   if (!resultVisible || !run) {
     return (
       <QuoteTyper
-        key={`${date}-${practice}`}
+        key={`${date}-${practice}-${!!blank}`}
         quote={passage.text}
         author={passage.author}
         quoteId={passage.id}
         {...(passage.source ? { source: passage.source } : {})}
-        daily={{ label, practice, canGuess: writers.length === 4, onStart: start, onFinish: finish }}
+        daily={{
+          label, practice, canGuess: writers.length === 4, onStart: start, onFinish: finish,
+          ...(blank ? { blank } : {}),
+          onTypePlain: () => setPlainDate(date),
+        }}
       />
     );
   }
@@ -200,17 +230,25 @@ function DailyEntry({ today, hash, quotes, onFinishDay }: {
   const authors = new Map(quotes.map(quote => [quote.id, quote.author]));
   const yesterday = dailyDateKey(dailyMidnight(today, -1));
   const tomorrow = dailyMidnight(today, 1);
+  const slowest = dailySlowest(run);
+  const words = slowest ? passage.text.match(/\S+/gu) : undefined;
+  const slowestWord = slowest && words?.length === slowest.total ? words[slowest.word - 1] : undefined;
   return (
     <div className="quote-stage daily-stage is-complete">
       <div className="passage daily-finished-passage" data-size={passage.text.length > 190 ? 'long' : 'display'}>
         {label}
         <p className="passage-text">{passage.text}</p>
         {guessing ? (
-          <PassageCredit concealed="Who wrote this?" />
+          <PassageCredit concealed={`Who wrote this? ${remaining} ${remaining === 1 ? 'guess' : 'guesses'} left.`} />
         ) : (
           <div className={reveal ? 'daily-reveal' : undefined}>
             <PassageCredit author={passage.author} {...(passage.source ? { source: passage.source } : {})} />
           </div>
+        )}
+        {!!clues?.length && (
+          <ul className="daily-clues">
+            {clues.map(clue => <li key={clue}>{clue}</li>)}
+          </ul>
         )}
       </div>
       {guessing ? (
@@ -218,6 +256,7 @@ function DailyEntry({ today, hash, quotes, onFinishDay }: {
           <div ref={guessButtons} className="daily-guesses">
             {writers.map((writer, i) => (
               <button key={writer} type="button" className="daily-guess" aria-keyshortcuts={String(i + 1)}
+                disabled={run.misses?.includes(writer)}
                 onClick={event => void guess(writer, event.currentTarget)}>
                 <kbd aria-hidden="true">{i + 1}</kbd>{writer}
               </button>
@@ -230,6 +269,14 @@ function DailyEntry({ today, hash, quotes, onFinishDay }: {
             Passage complete
           </h2>
           {showStats && <DailyFigures run={run} />}
+          {slowestWord && <p className="daily-result-note">You slowed down at <em>{slowestWord.replace(/[.,;:!?]+$/u, '')}</em>.</p>}
+          {run.blank && scheduledBlank && (
+            <p className="daily-result-note">
+              {run.blank.found ? "You found the writer's word." : (
+                <>You wrote <em>{run.blank.word}</em>. The writer used <em>{scheduledBlank.word}</em>.</>
+              )}
+            </p>
+          )}
           {lastPractice && showStats && <p className="daily-practice">Practice run, {lastPractice.wpm} wpm, {lastPractice.accuracy}%</p>}
           {!saved && <p className="daily-save-note" role="status">This run could not be saved in this browser.</p>}
           <DailyShare key={date} date={date} run={run} />
@@ -255,6 +302,7 @@ function DailyEntry({ today, hash, quotes, onFinishDay }: {
       <div className="sr-only" role="status">
         {!guessing && (run.guess === 'right' ? `You guessed the writer, ${passage.author}.` :
           run.guess === 'wrong' ? `The writer was ${passage.author}.` : '')}
+        {guessing && clues?.at(-1)}
       </div>
       {guessing && !saved && <p className="daily-save-note" role="status">This run could not be saved in this browser.</p>}
       <DailyCalendar today={today} log={log} authors={authors} showStats={showStats} />

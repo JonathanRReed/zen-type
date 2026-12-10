@@ -4,6 +4,7 @@ import { defineConfig, devices } from '@playwright/test';
 // static server (scripts/serve-dist.ts) that behaves like Cloudflare Pages.
 // `bun run test:e2e` builds first; set E2E_SKIP_BUILD=1 to reuse dist/.
 const PORT = Number(process.env.E2E_PORT ?? 4326);
+const useMetal = process.env.E2E_METAL === '1';
 
 export default defineConfig({
   testDir: './e2e',
@@ -22,7 +23,9 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     // Headless Chromium draws WebGL through SwiftShader, so the ambient
     // layer is exercised for real rather than skipped.
-    launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] },
+    launchOptions: useMetal
+      ? { channel: 'chromium', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] }
+      : { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] },
   },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } }, testIgnore: /mobile\.spec\.ts/ },
