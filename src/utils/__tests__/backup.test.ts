@@ -45,7 +45,7 @@ describe('backup', () => {
     const backup = parseBackup(JSON.stringify(await buildBackup()));
     localStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify({ [key]: { prompt: 'current prompt' } }));
     await restoreBackup(backup);
-    expect(readDaily()[key]).toEqual({ passage, prompt: 'current prompt' });
+    expect(readDaily()[key]).toEqual({ passage: { ...passage, tries: 1 }, prompt: 'current prompt' });
   });
 
   it('cleans the kept list and merges restored IDs in keeping order', async () => {

@@ -87,6 +87,33 @@ describe('QuoteTyper', () => {
   });
 
   describe('typing', () => {
+    it('accepts a free word with Backspace and resumes typing without counting the word', async () => {
+      const done = vi.fn();
+      await act(async () => root.render(<QuoteTyper key="blank" quote="The winter, long ago" daily={{
+        label: null, practice: false, canGuess: true, blank: { start: 4, end: 12, word: 'winter', index: 1 },
+        onStart: vi.fn(), onTypePlain: vi.fn(), onFinish: done,
+      }} />));
+      expect(passage().textContent).not.toContain('winter');
+      for (const ch of 'The ') type(ch);
+      type(' ');
+      type('9');
+      for (const ch of 'sprinx') type(ch);
+      type('Backspace');
+      type('g');
+      expect(progress()).toEqual({ cursor: 4, errors: 0 });
+      expect(passage().querySelector('.daily-blank-word')?.textContent).toBe('spring');
+      act(() => vi.advanceTimersByTime(1000));
+      type(' ');
+      expect(progress()).toEqual({ cursor: 12, errors: 0 });
+      expect(passage().querySelector('.daily-blank-answer')?.textContent).toBe('winter');
+      for (const ch of 'long ago') type(ch);
+      expect(done).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ accuracy: 100, wpm: 144, errors: { slip: 0, skip: 0, extra: 0 } }),
+        expect.any(Object),
+        'spring',
+      );
+    });
+
     it('shows the expected character in place of a wrong key, and takes it back', () => {
       type('x');
       expect(progress()).toEqual({ cursor: 1, errors: 1 });

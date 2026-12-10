@@ -21,6 +21,12 @@ export interface TypingState {
   complete: boolean;
   lastChar: string;
   lastTs: number;
+  blankWord?: string;
+}
+
+export interface TypingBlank {
+  start: number;
+  end: number;
 }
 
 export type TypingAction =
@@ -47,21 +53,31 @@ export function rewindTarget({ cursor, errors }: Pick<TypingState, 'cursor' | 'e
   return target < cursor ? target : null;
 }
 
-export function typingReducer(state: TypingState, action: TypingAction, now = Date.now()): TypingState {
+export function typingReducer(state: TypingState, action: TypingAction, now = Date.now(), blank?: TypingBlank): TypingState {
   switch (action.type) {
     case 'reset':
       return { ...INITIAL_TYPING, errors: new Set<number>() };
     case 'backspace': {
       if (state.complete || state.cursor === 0) return state;
+      if (state.cursor === blank?.start && state.blankWord) {
+        return { ...state, blankWord: [...state.blankWord].slice(0, -1).join('') };
+      }
       // Smart rewind: jump back to the earliest uncorrected mistake.
-      const target = rewindTarget(state) ?? state.cursor - 1;
+      let target = rewindTarget(state) ?? state.cursor - 1;
+      if (blank && target > blank.start && target < blank.end) target = blank.start;
       const errors = new Set(state.errors);
       errors.delete(target);
       return { ...state, cursor: target, errors };
     }
     case 'type': {
       const { ch, ts, quote, debounceMs } = action;
-      if (state.complete || ch.length !== 1 || state.cursor >= quote.length) return state;
+      if (state.complete || state.cursor >= quote.length) return state;
+      if (state.cursor === blank?.start) {
+        if (ch === ' ' && state.blankWord) return { ...state, cursor: blank.end, lastChar: '' };
+        if (/^\p{L}$/u.test(ch)) return { ...state, blankWord: (state.blankWord ?? '') + ch };
+        return state;
+      }
+      if (ch.length !== 1) return state;
       if (debounceMs > 0 && ch === state.lastChar && ts - state.lastTs < debounceMs) return state;
       const index = state.cursor;
       const expected = quote[index];

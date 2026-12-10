@@ -1,7 +1,9 @@
+import { dailyBlankWords } from '../data/daily-blanks';
 import { DAILY_ORDER } from './daily-order';
 import type { Quote } from './quotes';
 import { buildRhythmGrid } from './rhythm';
 import { recordSession, type SessionSummary } from './storage';
+import type { TypingBlank } from './typingEngine';
 
 export const DAILY_STORAGE_KEY = 'zt.daily';
 export const DAILY_START = '2026-12-10';
@@ -10,13 +12,32 @@ const DAY_MS = 86_400_000;
 const scheduledIds = new Set(DAILY_ORDER);
 
 export type DailyGuess = 'right' | 'wrong' | 'skipped' | null;
+export interface DailyBlank extends TypingBlank {
+  word: string;
+  index: number;
+}
+
+interface BlankResult {
+  word: string;
+  found: boolean;
+}
+
+interface SlowestPosition {
+  word: number;
+  total: number;
+}
+
 export interface DailyRun {
   id: string;
   wpm: number;
   accuracy: number;
   seconds: number;
   guess: DailyGuess;
+  tries?: number;
+  misses?: string[];
   rhythm: string | number[];
+  slowest?: SlowestPosition;
+  blank?: BlankResult;
   practice: number;
   playedLate?: boolean;
   finishedAt?: string;
@@ -66,6 +87,22 @@ export function pickDailyPassage(quotes: readonly Quote[], number: number): Quot
   return quotes.find(quote => quote.id === id);
 }
 
+export function twistFor(dateKey: string): 'blank' | undefined {
+  return new Date(dateKey).getUTCDay() === 4 ? 'blank' : undefined;
+}
+
+export function pickDailyBlank(dateKey: string, passage: Quote): DailyBlank | undefined {
+  const word = dailyBlankWords[passage.id];
+  if (twistFor(dateKey) !== 'blank' || !word || !/^[a-z]{5,}$/u.test(word)) return;
+  const words = [...passage.text.matchAll(/\S+/gu)];
+  const mentions = words.filter(match => match[0].replace(/[.,;:!?]+$/u, '').toLowerCase() === word);
+  const match = mentions[0];
+  if (mentions.length !== 1 || !match?.[0].startsWith(word)) return;
+  const index = words.indexOf(match);
+  if (index === 0 || index === words.length - 1) return;
+  return { start: match.index, end: words[index + 1]!.index, word, index };
+}
+
 function hash(text: string): number {
   let value = 2166136261;
   for (let i = 0; i < text.length; i++) value = Math.imul(value ^ text.charCodeAt(i), 16777619);
@@ -105,13 +142,27 @@ function isDailyRun(value: unknown): value is DailyRun {
       Array.isArray(value.rhythm) && value.rhythm.every(isNumber));
 }
 
+function normalizeDailyRun(run: DailyRun): DailyRun {
+  const { tries, misses, slowest, blank, ...rest } = run;
+  const validTries = tries === 1 || tries === 2 || tries === 3;
+  return {
+    ...rest,
+    ...(validTries ? { tries } : run.guess === 'right' || run.guess === 'wrong' ? { tries: 1 } : {}),
+    ...(Array.isArray(misses) ? { misses: [...new Set(misses.filter(name => typeof name === 'string'))].slice(0, 3) } : {}),
+    ...(slowest && Number.isInteger(slowest.word) && Number.isInteger(slowest.total) &&
+      slowest.total >= 5 && slowest.word >= 2 && slowest.word <= slowest.total ? { slowest } : {}),
+    ...(blank && typeof blank.word === 'string' && /^\p{L}+$/u.test(blank.word) &&
+      typeof blank.found === 'boolean' ? { blank } : {}),
+  };
+}
+
 export function parseDailyLog(value: unknown): DailyLog {
   const log: DailyLog = {};
   if (!isObject(value)) return log;
   for (const [key, entry] of Object.entries(value)) {
     if (!/^\d{4}-\d{2}-\d{2}$/u.test(key) || !isObject(entry)) continue;
     const { passage, ...other } = entry;
-    log[key] = isDailyRun(passage) ? { ...other, passage } : other;
+    log[key] = isDailyRun(passage) ? { ...other, passage: normalizeDailyRun(passage) } : other;
   }
   return log;
 }
@@ -157,8 +208,9 @@ export async function recordDailyFinish(
   summary: SessionSummary & { quoteId: string },
   speeds: readonly (number | null)[],
   canGuess: boolean,
-  unsaved?: DailyRun,
+  { unsaved, blank }: { unsaved?: DailyRun; blank?: BlankResult } = {},
 ): Promise<{ log: DailyLog; saved: boolean; practiceRun: DailyRun | null }> {
+  const slowest = slowestPosition(speeds);
   const attempt: DailyRun = {
     id: summary.quoteId,
     wpm: summary.wpm ?? 0,
@@ -166,6 +218,8 @@ export async function recordDailyFinish(
     seconds: Math.max(0, (summary.endedAt.getTime() - summary.startedAt.getTime()) / 1000),
     guess: canGuess ? null : 'skipped',
     rhythm: buildRhythmGrid(speeds),
+    ...(slowest ? { slowest } : {}),
+    ...(blank ? { blank } : {}),
     practice: 0,
     playedLate: date < dailyDateKey(summary.startedAt),
     finishedAt: summary.endedAt.toISOString(),
@@ -181,14 +235,44 @@ export async function recordDailyFinish(
   return { ...saved, practiceRun };
 }
 
+function slowestPosition(speeds: readonly (number | null)[]): SlowestPosition | undefined {
+  if (speeds.length < 5) return;
+  let lowest = Infinity;
+  let word = 0;
+  for (let i = 1; i < speeds.length; i++) {
+    const speed = speeds[i];
+    if (speed != null && speed > 0 && speed < lowest) {
+      lowest = speed;
+      word = i + 1;
+    }
+  }
+  return word ? { word, total: speeds.length } : undefined;
+}
+
+export function dailySlowest(run: DailyRun): SlowestPosition | undefined {
+  return run.slowest ?? (Array.isArray(run.rhythm) ? slowestPosition(run.rhythm) : undefined);
+}
+
+export function writerGuessLine(run: DailyRun): string {
+  if (run.guess === 'wrong') return 'Writer revealed';
+  if (run.guess === 'right') {
+    const ordinal = run.tries === 3 ? '3rd' : run.tries === 2 ? '2nd' : '1st';
+    return `Writer on the ${ordinal} guess`;
+  }
+  return '';
+}
+
 export function formatDailyShare(date: string, run: DailyRun, includeSpeed = false): string {
   const grid = typeof run.rhythm === 'string' ? run.rhythm : buildRhythmGrid(run.rhythm);
+  const slowest = dailySlowest(run);
   return [
     `Zen Typer · Daily Passage No. ${dailyNumber(date)} · ${date}`,
     [...grid.slice(0, 5)].join(' '),
     [...grid.slice(5)].join(' '),
+    writerGuessLine(run),
+    slowest ? `Slowest at word ${slowest.word} of ${slowest.total}` : '',
+    run.blank ? run.blank.found ? 'Found the missing word' : 'Wrote my own word' : '',
     includeSpeed ? `${run.wpm} wpm, ${run.accuracy}%` : '',
-    run.guess === 'right' ? 'Writer guessed' : '',
     `https://zentype.jonathanrreed.com/daily/#${date}`,
   ].filter(Boolean).join('\n');
 }

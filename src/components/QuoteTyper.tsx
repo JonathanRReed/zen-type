@@ -29,6 +29,7 @@ import { INITIAL_TYPING, typingReducer, typedRuns, describeMistakes, rewindTarge
 import { analyzeRhythm, ghostCursorAt, phraseAroundWord, recentQuoteAverage, type Rhythm, type TimedKey } from '../utils/rhythm';
 import { isStrayTypingKey } from '../utils/strayKey';
 import { feel, feelAt } from '../utils/feel';
+import type { DailyBlank } from '../utils/daily';
 
 /** Clean keys in a row before the caret warms: about five words. */
 const FLOW_AFTER = 28;
@@ -45,8 +46,10 @@ interface QuoteTyperProps {
     label: React.ReactNode;
     practice: boolean;
     canGuess: boolean;
+    blank?: DailyBlank;
+    onTypePlain: () => void;
     onStart: () => void;
-    onFinish: (summary: SessionSummary, rhythm: Rhythm) => void;
+    onFinish: (summary: SessionSummary, rhythm: Rhythm, blankWord?: string) => void;
   };
 }
 
@@ -71,6 +74,7 @@ const sizeFor = (length: number): 'display' | 'long' | 'longer' =>
   length > 420 ? 'longer' : length > 190 ? 'long' : 'display';
 
 const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId, daily }) => {
+  const blank = daily?.blank;
   const settings = useSettings();
   const [active, setActive] = useState<ActiveQuote>({
     text: quote,
@@ -90,6 +94,9 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId,
   const { correct: correctChars, total: totalTyped, counts: errorCounts, complete: isComplete } = ts;
   const { cursor, errors, complete: visibleComplete } = visibleTyping;
   const visibleText = drill?.phrase ?? activeQuote;
+  const atBlank = cursor === blank?.start;
+  const blankRevealed = !!blank && cursor >= blank.end;
+  const blankFound = blankRevealed && visibleTyping.blankWord?.toLowerCase() === blank.word;
 
   const [completion, setCompletion] = useState<QuoteCompletion | null>(null);
   const [showAudioHint, setShowAudioHint] = useState(false);
@@ -158,16 +165,19 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId,
     const previous = typingRef.current;
     const practicing = drillRef.current !== null;
     const now = practicing ? 0 : Date.now();
-    const next = typingReducer(previous, action, now);
+    const next = typingReducer(previous, action, now, blank);
     if (next === previous) return;
-    if (!practicing && action.type === 'type') {
-      keysRef.current.push({ index: previous.cursor, at: now, correct: !next.errors.has(previous.cursor) });
+    if (!practicing && action.type === 'type' && next.cursor !== previous.cursor) {
+      // Anchor the next word's timing at the end of the blank, so time spent
+      // choosing a word doesn't make the next copied word look slow.
+      const index = next.cursor > previous.cursor + 1 ? next.cursor - 2 : previous.cursor;
+      keysRef.current.push({ index, at: now, correct: !next.errors.has(index) });
     } else if (action.type === 'reset') {
       keysRef.current = [];
     }
     typingRef.current = next;
     setTyping(next);
-  }, []);
+  }, [blank]);
 
   const handleReset = useCallback(() => {
     drillRef.current = null;
@@ -384,7 +394,7 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId,
     };
     if (daily) {
       feelAt('finish', inputRef.current?.parentElement);
-      daily.onFinish(summary, rhythm);
+      daily.onFinish(summary, rhythm, ts.blankWord);
       return;
     }
 
@@ -431,7 +441,7 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId,
 
     announceProgress(100);
 
-  }, [isComplete, ts.startedAt, ts.endedAt, ts.correct, ts.total, ts.counts, announceProgress, daily]);
+  }, [isComplete, ts.startedAt, ts.endedAt, ts.correct, ts.total, ts.counts, ts.blankWord, announceProgress, daily]);
 
   const { box: textRef, target: nowRef, caret: caretRef } = useGlidingCaret<HTMLParagraphElement, HTMLSpanElement, HTMLSpanElement>([cursor, visibleText, visibleComplete]);
 
@@ -658,7 +668,9 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId,
 
   const scars = drill ? undefined : completion?.rhythm.scars;
   const runs = useMemo(() => typedRuns(visibleText, cursor, errors, scars), [visibleText, cursor, errors, scars]);
-  const paceAhead = !isComplete && pacer && pacer.index > cursor && pacer.index < activeQuote.length ? pacer.index : -1;
+  const paceIndex = pacer?.index ?? -1;
+  const paceInBlank = blank && paceIndex >= blank.start && paceIndex < blank.end;
+  const paceAhead = !isComplete && !paceInBlank && paceIndex > cursor && paceIndex < activeQuote.length ? paceIndex : -1;
   const paceBehind = !isComplete && pacer?.replay && pacer.index < cursor ? pacer.index : -1;
   const paceClass = pacer?.replay ? 'q-pace q-ghost' : 'q-pace';
   const rewind = visibleComplete ? null : rewindTarget(visibleTyping);
@@ -666,6 +678,31 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId,
     const index = rewind === null ? -1 : rewind - start;
     if (index < 0 || index >= text.length) return text;
     return <>{text.slice(0, index)}<span className="q-rewind">{text[index]}</span>{text.slice(index + 1)}</>;
+  };
+  const passageSlice = (start: number, end = visibleText.length) => {
+    const wordEnd = blank ? blank.start + blank.word.length : 0;
+    if (!blank || start >= wordEnd || end <= blank.start) {
+      return markRewind(visibleText.slice(start, end), start);
+    }
+    return (
+      <>
+        {markRewind(visibleText.slice(start, blank.start), start)}
+        {start <= blank.start && (
+          <span
+            className="daily-blank"
+            data-current={atBlank ? '' : undefined}
+            data-found={blankFound ? '' : undefined}
+            style={{ minInlineSize: `${blank.word.length}ch` }}
+          >
+            {blankRevealed && <span className="daily-blank-answer">{blank.word}</span>}
+            {atBlank || blankRevealed ? (
+              <span className="daily-blank-word">{visibleTyping.blankWord || '\u00a0'}</span>
+            ) : <span className="sr-only">Missing word</span>}
+          </span>
+        )}
+        {markRewind(visibleText.slice(wordEnd, end), wordEnd)}
+      </>
+    );
   };
   const drillSlips = visibleTyping.total - visibleTyping.correct;
   const drillOutcome = drill && visibleComplete
@@ -695,7 +732,9 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId,
   return (
     <div className={`quote-stage${daily ? ' daily-stage' : ''}${isComplete ? ' is-complete' : ''}`}>
       <div role="status" aria-live="polite" className="sr-only">
-        {drill ? drillOutcome || `Type this phrase. ${drill.phrase}` : progressAnnouncement ?? ''}
+        {drill ? drillOutcome || `Type this phrase. ${drill.phrase}` :
+          atBlank ? 'Type a word, then press Space.' :
+          blankRevealed && cursor === blank.end ? `The writer's word was ${blank.word}.` : progressAnnouncement ?? ''}
       </div>
       {storageWarning && (
         <div className="notice notice-warn" role="alert">
@@ -751,26 +790,26 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId,
             const offset = paceBehind - run.start;
             return (
               <span key={run.key} className={`q-${run.kind}`}>
-                {offset < 0 || offset >= run.text.length ? markRewind(run.text, run.start) : (
+                {offset < 0 || offset >= run.text.length ? passageSlice(run.start, run.start + run.text.length) : (
                   <>
-                    {markRewind(run.text.slice(0, offset), run.start)}
-                    <span className={paceClass}>{markRewind(run.text[offset]!, paceBehind)}</span>
-                    {markRewind(run.text.slice(offset + 1), paceBehind + 1)}
+                    {passageSlice(run.start, paceBehind)}
+                    <span className={paceClass}>{passageSlice(paceBehind, paceBehind + 1)}</span>
+                    {passageSlice(paceBehind + 1, run.start + run.text.length)}
                   </>
                 )}
               </span>
             );
           })}
           {cursor < visibleText.length && (
-            <span ref={nowRef} className="q-now">{visibleText[cursor]}</span>
+            <span ref={nowRef} className="q-now">{passageSlice(cursor, cursor + 1)}</span>
           )}
           {paceAhead === -1 ? (
-            visibleText.slice(cursor + 1)
+            passageSlice(cursor + 1)
           ) : (
             <>
-              {activeQuote.slice(cursor + 1, paceAhead)}
-              <span className={paceClass}>{activeQuote[paceAhead]}</span>
-              {activeQuote.slice(paceAhead + 1)}
+              {passageSlice(cursor + 1, paceAhead)}
+              <span className={paceClass}>{passageSlice(paceAhead, paceAhead + 1)}</span>
+              {passageSlice(paceAhead + 1)}
             </>
           )}
           {!visibleComplete && <span ref={caretRef} className="passage-caret" aria-hidden="true" />}
@@ -800,6 +839,11 @@ const QuoteTyper: React.FC<QuoteTyperProps> = ({ quote, author, source, quoteId,
           </button>
         )}
       </div>
+      {blank && ts.startedAt === null && (
+        <div className="daily-plain">
+          <button type="button" className="daily-action" onClick={daily?.onTypePlain}>Type it plain</button>
+        </div>
+      )}
 
       {drill && (
         <div className="phrase-actions">

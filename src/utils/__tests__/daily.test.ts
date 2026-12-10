@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test, vi } from 'vitest';
+import { writerClues } from '../../data/writers';
+import { DAILY_ORDER } from '../daily-order';
 import {
-  dailyDateKey, dailyMidnight, dailyNumber, dailyWriters, formatDailyShare, parseDailyHash,
-  pickDailyPassage, readDaily, recordDailyFinish, resolveDailyDate, updateDailyPassage,
+  dailyDateKey, dailyMidnight, dailyNumber, dailyWriters, formatDailyShare, parseDailyHash, parseDailyLog,
+  pickDailyBlank, pickDailyPassage, readDaily, recordDailyFinish, resolveDailyDate, twistFor, updateDailyPassage,
 } from '../daily';
 import { quoteLength, type Quote } from '../quotes';
 import { buildRhythmGrid } from '../rhythm';
@@ -90,6 +92,48 @@ describe('daily passages', () => {
     expect(dailyWriters(quotes, quotes.find(quote => quote.author === 'Proverb')!, 1)).toEqual([]);
   });
 
+  test('has two clues for every scheduled writer and omits the writer names from their clues', () => {
+    const writers = new Set(DAILY_ORDER.map(id => quotes.find(quote => quote.id === id)!.author));
+    writers.delete('Proverb');
+    expect(new Set(Object.keys(writerClues))).toEqual(writers);
+    for (const writer of writers) {
+      expect(writerClues[writer]).toHaveLength(2);
+      for (const clue of writerClues[writer]!) {
+        expect(clue.length).toBeGreaterThan(0);
+        expect(clue.toLowerCase()).not.toContain(writer.toLowerCase());
+      }
+    }
+  });
+
+  test('has one editorial blank per scheduled Thursday, independent of timezone and cycle', () => {
+    let count = 0;
+    for (const [index, id] of DAILY_ORDER.entries()) {
+      const date = dailyDateKey(dailyMidnight(key, index));
+      const passage = quotes.find(quote => quote.id === id)!;
+      const blank = pickDailyBlank(date, passage);
+      if (index % 7 !== 0) {
+        expect(twistFor(date)).toBeUndefined();
+        expect(blank).toBeUndefined();
+        continue;
+      }
+      count++;
+      expect(twistFor(date)).toBe('blank');
+      expect(blank, date).toBeDefined();
+      if (!blank) continue;
+      const words = passage.text.split(/\s+/u);
+      expect(blank.word).toMatch(/^[a-z]{5,}$/u);
+      expect(blank.index).toBeGreaterThan(0);
+      expect(blank.index).toBeLessThan(words.length - 1);
+      expect(passage.text.slice(blank.start, blank.end)).toBe(`${words[blank.index]} `);
+      expect(passage.text.slice(blank.start, blank.start + blank.word.length)).toBe(blank.word);
+      expect(pickDailyBlank(dailyDateKey(dailyMidnight(date, DAILY_ORDER.length)), passage)).toEqual(blank);
+    }
+    expect(count).toBe(46);
+    const passage = pickDailyPassage(quotes, 1)!;
+    expect(pickDailyBlank(key, { ...passage, text: 'Let Gradually become clear.' })).toBeUndefined();
+    expect(pickDailyBlank(key, { ...passage, text: 'Let gradually become gradually clear.' })).toBeUndefined();
+  });
+
   test('uses equal-count groups, group medians, and inclusive cutoffs', () => {
     expect(buildRhythmGrid([0, 79, 80, 100, 119, 120, 200, 100, 100, null])).toBe('·▁▄▄▄██▄▄·');
     expect(buildRhythmGrid([40, 100, 160, 100, 100, 100, 100, 100, 100, 100, 100, 100])).toBe('▁▄█▄▄▄▄▄▄▄');
@@ -99,18 +143,50 @@ describe('daily passages', () => {
   });
 
   test('shares the date and grid with speed excluded by default', () => {
-    const result = { ...run, id: 'secret-writer', guess: 'right' as const, rhythm: '▄▁▄█▄▁▄█▄▁' };
+    const result = { ...run, id: 'secret-writer', guess: 'right' as const, rhythm: '▄▁▄█▄▁▄█▄▁',
+      tries: 2, slowest: { word: 14, total: 31 }, blank: { word: 'secret-word', found: false } };
     const share = formatDailyShare('2026-12-21', result);
     expect(share.split('\n')).toEqual([
       'Zen Typer · Daily Passage No. 12 · 2026-12-21',
       '▄ ▁ ▄ █ ▄',
       '▁ ▄ █ ▄ ▁',
-      'Writer guessed',
+      'Writer on the 2nd guess',
+      'Slowest at word 14 of 31',
+      'Wrote my own word',
       'https://zentype.jonathanrreed.com/daily/#2026-12-21',
     ]);
     expect(share).not.toContain('secret-writer');
+    expect(share).not.toContain('secret-word');
     expect(formatDailyShare('2026-12-21', result, true)).toContain('72 wpm, 98%');
     expect(formatDailyShare(key, run)).toContain('· · · · ▁\n· · · · █');
+  });
+
+  test.each([
+    ['right', 1, 'Writer on the 1st guess'],
+    ['right', 2, 'Writer on the 2nd guess'],
+    ['right', 3, 'Writer on the 3rd guess'],
+    ['wrong', 3, 'Writer revealed'],
+    ['skipped', undefined, ''],
+    [null, undefined, ''],
+  ] as const)('shares guess outcome %s in %s tries', (guess, tries, line) => {
+    const share = formatDailyShare(key, { ...run, guess, ...(tries ? { tries } : {}) });
+    expect(share.split('\n').slice(3, -1)).toEqual(line ? [line] : []);
+  });
+
+  test('shares the slowest timed position after word one and omits missing or short runs', () => {
+    const share = (rhythm: number[]) => formatDailyShare(key, { ...run, rhythm, guess: 'skipped' });
+    expect(share([1, 0, 70, 22, 22, 60])).toContain('Slowest at word 4 of 6');
+    expect(share([1, 0, 0, 0, 0])).not.toContain('Slowest');
+    expect(share([0, 0, 0, 0, 0])).toContain('· · · · ·\n· · · · ·');
+    expect(share([20, 45, 60, 33])).not.toContain('Slowest');
+    expect(formatDailyShare(key, { ...run, blank: { word: 'secret', found: true } })).toContain('Found the missing word');
+  });
+
+  test('restores legacy guesses with one try and ignores invalid optional metadata', () => {
+    const saved = parseDailyLog({ [key]: {
+      passage: { ...run, guess: 'right', tries: 99, slowest: { word: 1, total: 30 }, blank: { word: 'two words', found: true } },
+    } });
+    expect(saved[key]?.passage).toEqual({ ...run, guess: 'right', tries: 1 });
   });
 
   test('updates the passage without changing prompt data or other days', async () => {
@@ -118,7 +194,7 @@ describe('daily passages', () => {
     expect((await updateDailyPassage(key, () => run)).saved).toBe(true);
     await updateDailyPassage(key, previous => ({ ...previous!, guess: 'right' }));
     expect(readDaily()).toEqual({
-      [key]: { prompt: { text: 'Keep this' }, passage: { ...run, guess: 'right' } },
+      [key]: { prompt: { text: 'Keep this' }, passage: { ...run, guess: 'right', tries: 1 } },
       '2026-12-09': { future: true },
     });
   });
