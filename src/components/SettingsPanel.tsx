@@ -666,7 +666,7 @@ const DataTab: React.FC = () => {
         <button type="button" className="btn btn-outline" disabled={!!action || confirmDelete} onClick={scheduleReset}>
           {undo ? 'Reset scheduled' : 'Reset stats'}
         </button>
-        <button type="button" className="btn btn-outline" disabled={!!action || confirmDelete} onClick={() => setConfirmDelete(true)}>
+        <button type="button" className="btn btn-outline btn-danger" disabled={!!action || confirmDelete} onClick={() => setConfirmDelete(true)}>
           {action === 'delete' ? 'Deleting…' : 'Delete all data'}
         </button>
       </div>

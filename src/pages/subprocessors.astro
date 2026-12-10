@@ -6,7 +6,7 @@ const subprocessorUrl = `${siteUrl}/subprocessors/`;
 ---
 
 <PageLayout
-	title="Zen Typer keeps the public site stack small."
+	title="Zen Typer subprocessors"
 	seo={{
 		title: "Zen Typer Subprocessor Disclosure",
 		description: "Subprocessor disclosure for Zen Typer, including Cloudflare Pages hosting and browser-local typing practice storage.",
@@ -24,14 +24,27 @@ const subprocessorUrl = `${siteUrl}/subprocessors/`;
 	}}
 >
 	<p slot="lede" class="prose-lede">
-		Zen Typer has no accounts. Typing sessions, drafts, settings, and stats stay in browser storage on the device you use, so there is exactly one company in the chain: the host.
+		Zen Typer has no accounts. Typing sessions, drafts, settings, and stats stay in browser storage on the device you use, so the only other company involved is the host.
 	</p>
 
 	<section>
 		<h2>Current infrastructure</h2>
-		<p>
-			Zen Typer is hosted on Cloudflare Pages. Cloudflare may process routine request metadata, such as IP address, user agent, request time, and security signals, to deliver and protect the site.
-		</p>
+		<table class="prose-table">
+			<thead>
+				<tr>
+					<th scope="col">Company</th>
+					<th scope="col">What it does</th>
+					<th scope="col">What it may process</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<th scope="row">Cloudflare</th>
+					<td data-label="What it does">Hosts Zen Typer on Cloudflare Pages, to deliver and protect the site</td>
+					<td data-label="What it may process">Routine request metadata, such as IP address, user agent, request time, and security signals</td>
+				</tr>
+			</tbody>
+		</table>
 		<p>
 			There are no user accounts, payments, cloud sync, hosted draft storage, analytics, or shared workspaces. Nothing you type is transmitted unless you export it yourself and put the file somewhere.
 		</p>

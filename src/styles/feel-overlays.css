@@ -28,12 +28,52 @@
   .overlay-about nav {
     display: flex;
     flex-wrap: wrap;
-    column-gap: 1rem;
+    column-gap: 1.5rem;
+    margin-top: 1.25rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--ink-ghost);
+    font-family: var(--ui-font);
+    font-size: 0.9375rem;
   }
 
-  .overlay-about a {
+  .overlay-about nav a {
     display: inline-flex;
     align-items: center;
+    min-height: 2.25rem;
+  }
+
+  /* Switching tabs must not move the tabs: the sheet keeps one height and the
+     panel scrolls inside it. */
+  .overlay-card:has(.overlay-settings-tabs) {
+    height: min(88dvh, 44rem);
+  }
+
+  /* The end of a timed session is a moment: the figures get the middle of the
+     sheet and the two ways on sit under a rule. */
+  .overlay-card:has(> #flow-complete-title) {
+    max-width: 28rem;
+  }
+
+  .overlay-card:has(> #flow-complete-title) .sheet-lede {
+    margin-bottom: 1.75rem;
+    font-family: var(--voice-font);
+    font-size: 1.125rem;
+  }
+
+  .overlay-card:has(> #flow-complete-title) .sheet-foot {
+    margin-top: 1.75rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--ink-ghost);
+  }
+
+  @media (max-width: 560px) {
+    .overlay-card:has(> #flow-complete-title) .sheet-actions {
+      flex: 1;
+    }
+
+    .overlay-card:has(> #flow-complete-title) .sheet-actions .btn {
+      flex: 1;
+    }
   }
 
   .progress-limit {
@@ -52,6 +92,29 @@
 
   .sheet:has(.overlay-settings-tabs) > :not(#settings-panel) {
     flex-shrink: 0;
+  }
+
+  /* The head and tabs never scroll here, so they need no sticking. */
+  .sheet:has(.overlay-settings-tabs) > .sheet-head {
+    position: static;
+    padding-bottom: 0.75rem;
+  }
+
+  .sheet:has(.overlay-settings-tabs) > .sheet-head::after {
+    display: none;
+  }
+
+  .sheet:has(.overlay-settings-tabs) > .tabs {
+    margin-bottom: 0;
+  }
+
+  /* The last line fades where there is more to scroll to. */
+  #settings-panel {
+    flex: 1;
+    padding-block: 1rem 1.5rem;
+    scroll-padding-bottom: 1.5rem;
+    -webkit-mask-image: linear-gradient(#000 calc(100% - 1.5rem), transparent);
+    mask-image: linear-gradient(#000 calc(100% - 1.5rem), transparent);
   }
 
   #settings-panel {
@@ -75,6 +138,11 @@
     transition: none;
   }
 
+  /* An underline, so no rounded corners to curl its ends. */
+  #settings-panel .chips[aria-label='Mode'] .chip {
+    border-radius: 0;
+  }
+
   html[data-motion='off'] :is(#settings-panel, .draft-tools-sheet) .switch::before,
   html[data-motion='off'] :is(.sheet:has(.overlay-settings-tabs, .overlay-about), .progress-sheet, .custom-text-sheet, .drafts-screen)
     :is(.btn, .act, .switch, .sheet-close, .icon-btn) {
@@ -84,6 +152,29 @@
   html[data-motion='off'] :is(.sheet:has(.overlay-settings-tabs, .overlay-about), .progress-sheet, .custom-text-sheet, .drafts-screen)
     :is(.btn, .act):active {
     transform: none;
+  }
+
+  /* A phone on its side: the head gives up its air so the panel has some. */
+  @media (max-height: 480px) {
+    .overlay-card:has(.overlay-settings-tabs) {
+      height: 94dvh;
+      max-height: 94dvh;
+      padding-block: 0.5rem;
+    }
+
+    .sheet:has(.overlay-settings-tabs) > .sheet-head {
+      margin-top: -0.5rem;
+      padding-block: 0.75rem 0;
+    }
+
+    .sheet:has(.overlay-settings-tabs) .sheet-title {
+      font-size: 1.375rem;
+    }
+  }
+
+  /* The way to lose everything sits apart and wears its colour. */
+  .settings-data .btn-danger {
+    border-color: color-mix(in oklab, var(--rp-love) 45%, transparent);
   }
 
   @media (max-width: 480px) {

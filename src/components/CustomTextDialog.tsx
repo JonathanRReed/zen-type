@@ -64,6 +64,7 @@ const CustomTextDialog: React.FC<CustomTextDialogProps> = ({ onSubmit, onClose }
           autoFocus
           className="field field-area"
           aria-label="Text to practice"
+          placeholder="A paragraph you are learning, a speech, the opening of a book"
           rows={6}
           value={value}
           spellCheck={false}

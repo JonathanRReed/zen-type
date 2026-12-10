@@ -53,7 +53,7 @@ const HelpSheetBody = React.memo(({ open, onClose }: HelpSheetBodyProps) => {
   return (
     <div ref={backdropRef} className="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="help-title">
       <div className="overlay-dismiss" aria-hidden="true" onClick={onClose} />
-      <div className="overlay-card sheet">
+      <div className="overlay-card sheet help-sheet">
         <div className="sheet-head">
           <h2 id="help-title" className="sheet-title">Keyboard shortcuts</h2>
           <button ref={closeRef} type="button" className="sheet-close" onClick={onClose} aria-label="Close shortcuts">

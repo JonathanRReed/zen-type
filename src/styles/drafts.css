@@ -662,10 +662,22 @@
   }
 
   .drafts-blank p {
+    max-width: 22rem;
     margin: 0;
     font-family: var(--voice-font);
     font-size: 1.375rem;
+    line-height: 1.45;
     color: var(--ink-soft);
+    text-wrap: balance;
+  }
+
+  /* A still caret: this is a page waiting to be written on. */
+  .drafts-blank::before {
+    content: '';
+    width: 2px;
+    height: 2.5rem;
+    border-radius: 1px;
+    background: var(--theme-accent);
   }
 
   /* ---------- find ----------------------------------------------------- */
