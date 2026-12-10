@@ -68,6 +68,38 @@
     transform: translateX(-50%);
   }
 
+  /* A round number of words passed: a note above the line that rises, holds
+     and goes, without asking for anything. */
+  .zen-milestone {
+    position: absolute;
+    left: 50%;
+    bottom: calc(13rem + env(safe-area-inset-bottom));
+    margin: 0;
+    font-family: var(--voice-font);
+    font-style: italic;
+    font-size: 1.0625rem;
+    color: var(--ink-soft);
+    white-space: nowrap;
+    pointer-events: none;
+    animation: zen-milestone 3.2s cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+
+  @keyframes zen-milestone {
+    0% { opacity: 0; transform: translate(-50%, 10px); }
+    12% { opacity: 1; transform: translate(-50%, 0); }
+    78% { opacity: 1; transform: translate(-50%, -4px); }
+    100% { opacity: 0; transform: translate(-50%, -14px); }
+  }
+
+  html[data-motion='off'] .zen-milestone {
+    animation: zen-milestone-still 3.2s steps(1, end) both;
+  }
+
+  @keyframes zen-milestone-still {
+    0%, 99% { opacity: 1; transform: translateX(-50%); }
+    100% { opacity: 0; transform: translateX(-50%); }
+  }
+
   .result-figures-sm dd {
     font-size: clamp(2.25rem, 1.8rem + 2vw, 3rem);
   }

@@ -68,6 +68,9 @@ const FALLBACK_PALETTE: Palette = {
 /** Token type size in CSS pixels: a little smaller on a phone. */
 const tokenSize = (width: number): number => (width < 640 ? 19 : 23);
 
+/** Word counts in one sitting that get a passing note. */
+const ZEN_MILESTONES = [50, 100, 250, 500, 1000, 2000, 5000];
+
 interface ZenCanvasProps {
   maxTokens?: number;
 }
@@ -111,6 +114,8 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
   const [flowCompleted, setFlowCompleted] = useState(false);
   const [flowSummary, setFlowSummary] = useState<{ words: number; minutes: number; wpm: number } | null>(null);
   const flowMinutes = settings.timedFlowMinutes ?? 0;
+  // A quiet note when the session passes a round number of words.
+  const [milestone, setMilestone] = useState<number | null>(null);
 
   useEffect(() => { settingsRef.current = settings; }, [settings]);
   useEffect(() => { rmRef.current = rm; }, [rm]);
@@ -432,7 +437,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     // The scene answers where the word lifts off; a full stop answers louder.
     const { width, height } = sizeRef.current;
     if (landed && width > 0 && height > 0) {
-      feel(/[.!?]/.test(delimiter) ? 'sentence' : 'word', landed.x / width, landed.y / height);
+      feel(/[.!?\n]/.test(delimiter) ? 'sentence' : 'word', landed.x / width, landed.y / height);
     }
 
     transcriptRef.current += word + delimiter;
@@ -440,6 +445,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     if (!st.startedAt) st.startedAt = Date.now();
     st.words += 1;
     st.chars += word.length;
+    if (ZEN_MILESTONES.includes(st.words)) setMilestone(st.words);
 
     markDraftDirty();
   }, [spawnToken, markDraftDirty, ensureDraftInitialized, pulseInput]);
@@ -745,6 +751,17 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
             <IconClose />
           </button>
         </div>
+      )}
+
+      {milestone !== null && (
+        <p
+          key={milestone}
+          className="zen-milestone"
+          role="status"
+          onAnimationEnd={() => setMilestone(null)}
+        >
+          {milestone.toLocaleString()} words.
+        </p>
       )}
 
       {flowSecondsLeft !== null && !flowCompleted && (
