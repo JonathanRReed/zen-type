@@ -31,8 +31,18 @@ export interface FeelDetail {
 
 export const FEEL_EVENT = 'feel';
 
+/** A tap felt in the hand, on phones that can (Android; iOS has no vibrate). */
+const HAPTICS: Partial<Record<FeelKind, number | number[]>> = {
+  finish: 14,
+  best: [14, 70, 22],
+};
+
 export function feel(kind: FeelKind, x = 0.5, y = 0.5): void {
   if (typeof window === 'undefined') return;
+  const pattern = HAPTICS[kind];
+  if (pattern !== undefined && typeof navigator.vibrate === 'function' && window.matchMedia?.('(pointer: coarse)').matches) {
+    try { navigator.vibrate(pattern); } catch { /* blocked without a recent gesture */ }
+  }
   window.dispatchEvent(new CustomEvent<FeelDetail>(FEEL_EVENT, { detail: { kind, x, y } }));
 }
 

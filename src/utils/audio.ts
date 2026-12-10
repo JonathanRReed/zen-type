@@ -6,6 +6,7 @@
 import { getSettings, subscribeSettings, type Settings, type SwitchSoundProfile } from './storage';
 // Type only: erased at build time, so this does not pull the engine in.
 import type { audioEngine } from './audioEngine';
+import { onFeel } from './feel';
 
 type Engine = typeof audioEngine;
 
@@ -69,6 +70,11 @@ export function armAudio(): void {
   window.addEventListener('settingsChanged', (e) => {
     const detail = (e as CustomEvent).detail;
     if (detail && typeof detail === 'object') applySettings(detail as Settings);
+  });
+
+  // A finished quote and a new best get a short bell, if sound is on.
+  onFeel(({ kind }) => {
+    if (kind === 'finish' || kind === 'best') engine?.cue(kind);
   });
 
   // Browsers only start audio inside a gesture. Keep listening: the first

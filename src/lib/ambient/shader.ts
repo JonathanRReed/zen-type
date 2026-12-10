@@ -431,7 +431,7 @@ void main() {
     float dist = length(d);
     float age = r.z;
     float radius = age * uRippleMeta[i].y;
-    float width = 0.02 + age * 0.06;
+    float width = 0.014 + age * 0.045;
     float band = (dist - radius) / width;
     float ring = exp(-band * band);
     float fade = exp(-age * 2.2);
@@ -439,8 +439,8 @@ void main() {
     warp -= dir * band * ring * fade * r.w * 0.012;
     vec3 tint = uRippleMeta[i].x < 0.5 ? uAccent : uRippleMeta[i].x < 1.5 ? uAccent2 : mix(uAccent, uText, 0.6);
     // A spark where it began, gone in a few frames, then the ring.
-    float spark = exp(-dist * dist * 900.0) * exp(-age * 9.0);
-    glow += tint * r.w * (ring * fade * 0.16 + spark * 0.35);
+    float spark = exp(-dist * dist * 600.0) * exp(-age * 8.0);
+    glow += tint * r.w * (ring * fade * 0.2 + spark * 0.45);
   }
   p += warp;
 

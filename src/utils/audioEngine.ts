@@ -988,6 +988,31 @@ class ZenAudioEngine {
     this.voices.partial({ at: 0.9, type: 'sine', frequency: 990, gain: 0.06, attack: 0.004, decay: 1.0 }, when, 1, out);
   }
 
+  /**
+   * The sound of a moment the page answers (see src/utils/feel.ts): a short
+   * two-note bell for a finished quote, a rising three for a new best.
+   * Quieter and shorter than the timer's chime, because it can come every
+   * thirty seconds.
+   */
+  cue(kind: 'finish' | 'best'): void {
+    if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || !this.voices || !this.reverbSend || !this.switchBus) return;
+    const ctx = this.ctx;
+    const when = ctx.currentTime + 0.01;
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.5, when);
+    out.connect(this.switchBus);
+    const send = ctx.createGain();
+    send.gain.setValueAtTime(0.5, when);
+    out.connect(send);
+    send.connect(this.reverbSend);
+    const notes = kind === 'best' ? [660, 880, 1320] : [784, 1175];
+    notes.forEach((frequency, i) => {
+      const at = i * 0.085;
+      this.voices?.partial({ at, type: 'sine', frequency, gain: 0.16, attack: 0.004, decay: 0.7 + i * 0.15 }, when, 1, out);
+      this.voices?.partial({ at, type: 'sine', frequency: frequency * 2, gain: 0.025, attack: 0.004, decay: 0.35 }, when, 1, out);
+    });
+  }
+
   private startAmbient(name: AmbientSoundscape): void {
     if (name === 'none' || !this.ctx || !this.voices || !this.noise || !this.ambientBus || !this.reverbSend) return;
     if (this.ambient?.name === name) return;

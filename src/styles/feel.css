@@ -42,6 +42,34 @@
     box-shadow: 0 0 14px color-mix(in oklab, var(--rp-gold) 60%, transparent);
   }
 
+  /* ---------- finish ----------------------------------------------------- */
+
+  /* The last key lands and the passage glows once, the light fading back
+     into the ink. One repaint-heavy second per quote, never during typing. */
+  .quote-stage.is-complete .passage-text {
+    animation: ink-bloom 1.2s cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
+
+  @keyframes ink-bloom {
+    0% { text-shadow: 0 0 0 transparent; }
+    14% { text-shadow: 0 0 0.5em var(--bloom); }
+    100% { text-shadow: 0 0 0.2em transparent; }
+  }
+
+  :root {
+    --bloom: color-mix(in oklab, var(--theme-accent) 60%, transparent);
+  }
+
+  /* On paper, light does not glow; the ink darkens a moment instead. */
+  html.theme-washi,
+  html.theme-clay {
+    --bloom: color-mix(in oklab, var(--theme-accent) 22%, transparent);
+  }
+
+  html[data-motion='off'] .quote-stage.is-complete .passage-text {
+    animation: none;
+  }
+
   html[data-motion='off'] .passage-caret,
   html[data-motion='off'] .passage-meter > i {
     transition: none;

@@ -41,7 +41,7 @@ const sceneBudget = () => ({ fps: 60, scale: window.innerWidth < 720 ? 0.45 : 0.
 function answer(renderer: AmbientRenderer, { kind, x, y }: FeelDetail): void {
   switch (kind) {
     case 'word':
-      renderer.ripple(x, y, 0.5, 0, 0.42);
+      renderer.ripple(x, y, 1, 0, 0.42);
       break;
     case 'sentence':
       renderer.ripple(x, y, 0.85, 1, 0.5);
