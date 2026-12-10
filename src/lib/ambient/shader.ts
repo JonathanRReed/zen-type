@@ -38,7 +38,7 @@ uniform vec3 uText;
 // Up to four ripples, the scene answering what the person just did (see
 // src/utils/feel.ts). Each: x, y (0..1, y up), age in seconds, strength (0 =
 // unused). The meta slot holds the tint (0 accent, 1 second accent, 2 pale
-// light) and how fast the ring spreads.
+// light), how fast the ring spreads, and a random seed for the ripple's motes.
 uniform vec4 uRipple[4];
 uniform vec4 uRippleMeta[4];
 
@@ -453,29 +453,104 @@ void main() {
   float t = uTime;
   vec2 par = (uCursor - 0.5) * 0.06;
 
-  // Ripples bend the scene like water and leave a ring of light. The bend is
-  // the ring's slope, so the scene is pushed outward ahead of the ring and
-  // drawn back behind it.
+  // Each ripple is the scene answering what the person just did, where they
+  // did it, in the scene's own material. Every theme bends the scene like
+  // water and leaves a ring; then the dark skies flare like a star, Ocean
+  // rings twice, Glacier rings thin and six-sided like ice, Aurora sends up a
+  // pillar of light, Forest lets out fireflies, Ember throws sparks, Sakura
+  // drops petals, and the paper themes take a blot of ink.
   vec2 warp = vec2(0.0);
   vec3 glow = vec3(0.0);
+  float ink = 0.0;
   float aspect = uRes.x / uRes.y;
+  bool paper = uTheme == 8 || uTheme == 9;
   for (int i = 0; i < 4; i++) {
     vec4 r = uRipple[i];
     if (r.w <= 0.0) continue;
     vec2 d = p - (r.xy - 0.5) * vec2(aspect, 1.0);
     float dist = length(d);
     float age = r.z;
+    float seed = uRippleMeta[i].z;
     float radius = age * uRippleMeta[i].y;
     float width = 0.014 + age * 0.045;
+    if (uTheme == 4) {
+      // Ice: a thin ring with six faint facets.
+      radius *= 1.0 + 0.045 * cos(6.0 * atan(d.y, d.x) + seed * 6.28);
+      width *= 0.5;
+    }
     float band = (dist - radius) / width;
     float ring = exp(-band * band);
+    if (uTheme == 3) {
+      float band2 = (dist - radius * 0.62) / width;
+      ring += 0.6 * exp(-band2 * band2);
+    }
     float fade = exp(-age * 2.2);
     vec2 dir = dist > 0.0001 ? d / dist : vec2(0.0);
-    warp -= dir * band * ring * fade * r.w * 0.012;
+    float bend = uTheme == 3 ? 0.02 : paper ? 0.004 : 0.012;
+    warp -= dir * band * ring * fade * r.w * bend;
     vec3 tint = uRippleMeta[i].x < 0.5 ? uAccent : uRippleMeta[i].x < 1.5 ? uAccent2 : mix(uAccent, uText, 0.6);
-    // A spark where it began, gone in a few frames, then the ring.
+
+    if (paper) {
+      // A blot that spreads into the fibres and gathers at its edge as it dries.
+      float reach = 0.035 + 0.075 * (1.0 - exp(-age * 2.6)) * min(r.w, 1.6);
+      float edge = dist + (vnoise(d * 40.0 + seed * 17.0) - 0.5) * 0.028;
+      float blot = 1.0 - smoothstep(reach * 0.45, reach, edge);
+      float tide = (edge - reach * 0.9) / 0.009;
+      ink += r.w * (blot * 0.22 + exp(-tide * tide) * 0.2 + ring * 0.08) * exp(-age * 1.5);
+      continue;
+    }
+
+    float ringAmt = (uTheme == 5 || uTheme == 6 || uTheme == 7) ? 0.07 : uTheme == 3 ? 0.32 : 0.2;
+    // Ocean's rings are foam, paler than its deep accent.
+    if (uTheme == 3) tint = mix(tint, vec3(0.82, 0.95, 1.0), 0.55);
     float spark = exp(-dist * dist * 600.0) * exp(-age * 8.0);
-    glow += tint * r.w * (ring * fade * 0.2 + spark * 0.45);
+    glow += tint * r.w * (ring * fade * ringAmt + spark * 0.45);
+
+    if (uTheme <= 1) {
+      // A four-point flare at the origin, like a star catching.
+      float flare = exp(-abs(d.x) * 260.0 - d.y * d.y * 2600.0) + exp(-abs(d.y) * 260.0 - d.x * d.x * 2600.0);
+      glow += mix(tint, uText, 0.5) * r.w * flare * exp(-age * 5.0) * 0.5;
+    } else if (uTheme == 2) {
+      // A pillar of light that climbs and thins.
+      float w = 0.01 + age * 0.03;
+      float top = age * 0.5;
+      float pillar = exp(-d.x * d.x / (w * w)) * smoothstep(-0.01, 0.02, d.y) * (1.0 - smoothstep(top - 0.06, top, d.y));
+      glow += mix(uAccent2, uAccent, clamp(d.y * 3.0, 0.0, 1.0)) * r.w * pillar * fade * 0.28;
+    } else if (uTheme >= 5 && uTheme <= 7 && dist < 0.6) {
+      // Seven motes thrown from the origin: sparks rise and fall, petals
+      // drift down turning, fireflies wander up and blink.
+      float motes = 0.0;
+      for (int k = 0; k < 7; k++) {
+        float fk = float(k);
+        vec2 h = hash22(vec2(seed * 91.7 + fk * 13.1, fk * 7.3 + seed * 3.1));
+        vec2 at;
+        vec2 q;
+        float size;
+        if (uTheme == 6) {
+          float a = 1.5708 + (h.x - 0.5) * 2.2;
+          at = vec2(cos(a), sin(a)) * (0.22 + h.y * 0.32) * age + vec2(0.0, -0.42 * age * age);
+          q = d - at;
+          size = 9000.0;
+        } else if (uTheme == 7) {
+          float a = h.x * 6.2832;
+          at = vec2(cos(a), sin(a)) * (0.04 + 0.08 * h.y) * (1.0 - exp(-age * 3.0)) + vec2(sin(age * 2.4 + fk) * 0.016, -0.055 * age);
+          q = rot(d - at, age * 1.8 + fk) * vec2(1.0, 2.3);
+          size = 5200.0;
+        } else {
+          float a = h.x * 6.2832;
+          at = vec2(cos(a), sin(a)) * (0.03 + 0.07 * h.y) * (1.0 - exp(-age * 2.0)) + vec2(sin(age * 1.7 + fk * 2.0) * 0.022, 0.06 * age);
+          q = d - at;
+          size = 7000.0;
+        }
+        float b = exp(-dot(q, q) * size);
+        if (uTheme == 5) b *= 0.55 + 0.45 * sin(age * 9.0 + fk * 2.3);
+        motes += b;
+      }
+      vec3 moteTint = uTheme == 6 ? mix(uAccent, vec3(1.0, 0.78, 0.38), 0.55)
+        : uTheme == 7 ? mix(uAccent, vec3(1.0, 0.88, 0.92), 0.45)
+        : mix(uAccent2, vec3(0.92, 1.0, 0.55), 0.45);
+      glow += moteTint * r.w * motes * exp(-age * 1.4) * 0.75;
+    }
   }
   p += warp;
 
@@ -497,8 +572,9 @@ void main() {
     // edges age, but nothing is added on top.
     col = mix(col, vec3(1.0), 0.06 * exp(-5.0 * length(p - cp)));
     col *= 1.0 - 0.1 * smoothstep(0.3, 1.0, length(uv - 0.5) * 1.25);
-    // On paper a ripple is a wash of ink, not light.
-    col = mix(col, uAccent * 0.55, clamp(length(glow) * 1.4, 0.0, 0.35));
+    // On paper a ripple is ink: sumi on Washi, red slip on Clay.
+    vec3 inkColor = uTheme == 9 ? mix(uAccent, uText, 0.3) : mix(uText, uAccent, 0.12);
+    col = mix(col, inkColor, clamp(ink, 0.0, 0.42));
   } else {
     // Cursor light, vignette, typing energy.
     col += uAccent * 0.07 * exp(-5.0 * length(p - cp));

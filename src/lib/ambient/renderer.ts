@@ -39,6 +39,7 @@ interface Ripple {
   strength: number;
   tint: RippleTint;
   speed: number;
+  seed: number;
 }
 const PALETTE_KEYS = ['base', 'accent', 'accent2', 'text'] as const;
 type UniformName = typeof UNIFORMS[number];
@@ -261,7 +262,7 @@ export class AmbientRenderer implements SceneStill {
    */
   ripple(x: number, y: number, strength = 1, tint: RippleTint = 0, speed = 0.5): void {
     if (!this.options.motion || this.lost) return;
-    this.ripples.push({ x, y: 1 - y, born: performance.now(), strength, tint, speed });
+    this.ripples.push({ x, y: 1 - y, born: performance.now(), strength, tint, speed, seed: Math.random() });
     if (this.ripples.length > MAX_RIPPLES) this.ripples.shift();
   }
 
@@ -490,6 +491,7 @@ export class AmbientRenderer implements SceneStill {
       this.rippleData[o + 3] = r.strength;
       this.rippleMeta[o] = r.tint;
       this.rippleMeta[o + 1] = r.speed;
+      this.rippleMeta[o + 2] = r.seed;
     });
   }
 
