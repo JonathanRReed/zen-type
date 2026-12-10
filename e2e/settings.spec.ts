@@ -40,11 +40,13 @@ test('quote filters persist and take effect', async ({ page }) => {
   }
 
   await page.reload();
-  const again = await openSettings(page, 'Quote');
+  const again = await openSettings(page);
+  await expect(again.getByRole('tab', { name: 'Quote' })).toHaveAttribute('aria-selected', 'true');
   await expect(again.getByRole('button', { name: 'Short', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('backup downloads a file that restores', async ({ page }) => {
+  await page.clock.install();
   await open(page, '/quote/');
   await finishOneQuote(page);
   const dialog = await openSettings(page, 'Your data');
@@ -52,6 +54,7 @@ test('backup downloads a file that restores', async ({ page }) => {
   const downloadPromise = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Back up everything' }).click();
   const download = await downloadPromise;
+  await expect(dialog.getByRole('button', { name: 'Exported' })).toBeVisible();
   expect(download.suggestedFilename()).toMatch(/^zen-typer-backup-\d{4}-\d{2}-\d{2}\.json$/);
   const path = await download.path();
   const backup = JSON.parse(readFileSync(path!, 'utf-8'));
@@ -59,8 +62,13 @@ test('backup downloads a file that restores', async ({ page }) => {
   expect(backup.history).toHaveLength(1);
   expect(backup.settings.theme).toBeTruthy();
 
-  page.once('dialog', d => d.accept());
   await dialog.getByRole('button', { name: 'Reset stats' }).click();
+  await dialog.getByRole('button', { name: 'Undo reset' }).click();
+  await page.clock.fastForward(8000);
+  expect(await localJSON<unknown[]>(page, 'zt.history')).toHaveLength(1);
+
+  await dialog.getByRole('button', { name: 'Reset stats' }).click();
+  await page.clock.fastForward(8000);
   await expect.poll(() => localJSON<unknown[]>(page, 'zt.history')).toEqual([]);
 
   await page.setInputFiles('input[type="file"]', {
@@ -68,7 +76,7 @@ test('backup downloads a file that restores', async ({ page }) => {
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(backup)),
   });
-  await expect(dialog.getByText(/Restored 1 sessions/)).toBeVisible();
+  await expect(dialog.getByText('Restored settings, 1 session, and 0 drafts.')).toBeVisible();
   expect(await localJSON<unknown[]>(page, 'zt.history')).toHaveLength(1);
 });
 
@@ -102,4 +110,61 @@ test('settings are reachable by keyboard: arrows move between tabs', async ({ pa
   await expect(dialog.getByRole('tab', { name: 'Quote' })).toHaveAttribute('aria-selected', 'true');
   await expect(dialog.getByRole('tab', { name: 'Quote' })).toBeFocused();
   await expect(dialog.getByRole('group', { name: 'Quote length' })).toBeVisible();
+});
+
+test('data errors settle on screen and permanent deletion can be cancelled', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (name, version) {
+      if (name === 'ZenTypeDrafts') throw new DOMException('Blocked for test', 'SecurityError');
+      return open.call(this, name, version);
+    };
+  });
+  await open(page, '/quote/');
+  const dialog = await openSettings(page, 'Your data');
+  await dialog.getByRole('button', { name: 'Back up everything' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(/Could not export the backup/);
+  await expect(dialog.getByRole('button', { name: 'Back up everything' })).toBeEnabled();
+
+  const file = dialog.locator('input[type="file"]');
+  await file.setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('no') });
+  await expect(dialog.getByRole('alert')).toHaveText('That file is not valid JSON.');
+
+  await page.evaluate(() => { FileReader.prototype.readAsText = () => {}; });
+  await file.setInputFiles({ name: 'slow.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+  await expect(dialog.getByRole('button', { name: 'Restoring…' })).toBeDisabled();
+  await page.clock.fastForward(5000);
+  await expect(dialog.getByRole('alert')).toHaveText('The backup took too long to read. Choose the file again.');
+
+  await dialog.getByRole('button', { name: 'Delete all data' }).click();
+  await expect(dialog.getByText('This cannot be undone.', { exact: false })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Delete permanently' })).toHaveCount(0);
+
+  await dialog.getByRole('button', { name: 'Delete all data' }).click();
+  await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(/Could not delete all data/);
+  await expect(dialog).toBeVisible();
+});
+
+test('Settings reopens the last section and restores its scroll position', async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 500 });
+  await open(page, '/quote/');
+  const dialog = await openSettings(page, 'Quote');
+  const sheet = dialog.getByRole('tabpanel');
+  const before = await sheet.evaluate(async node => {
+    const scrolled = new Promise<void>(resolve => node.addEventListener('scroll', () => resolve(), { once: true }));
+    node.scrollTop = 170;
+    await scrolled;
+    return node.scrollTop;
+  });
+  expect(before).toBeGreaterThan(0);
+  await expect.poll(() => sheet.evaluate(node => node.scrollTop)).toBe(before);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(dialog.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  await expect(dialog.getByRole('tab', { name: 'Quote' })).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => sheet.evaluate(node => node.scrollTop)).toBe(before);
 });

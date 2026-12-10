@@ -57,25 +57,64 @@ class DraftDatabase extends Dexie {
 
 const db = new DraftDatabase();
 
+export const DRAFT_STORAGE_TIMEOUT_MS = 5000;
+export const DRAFT_SNAPSHOT_LIMIT = 50;
+
+function normalizeTime(value: number, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(new Date(value).getTime()) ? value : fallback;
+}
+
 // Older or corrupt records may predate an array field. Normalize on read so
 // callers can trust the shape instead of throwing on `undefined.slice`.
 function normalizeDraft(draft: Draft): Draft {
+  const createdAt = normalizeTime(draft.createdAt, normalizeTime(draft.updatedAt, 0));
   return {
     ...draft,
-    tags: Array.isArray(draft.tags) ? draft.tags : [],
-    snapshots: Array.isArray(draft.snapshots) ? draft.snapshots : [],
+    title: typeof draft.title === 'string' ? draft.title : '',
+    body: typeof draft.body === 'string' ? draft.body : '',
+    createdAt,
+    updatedAt: normalizeTime(draft.updatedAt, createdAt),
+    tags: Array.isArray(draft.tags) ? [...new Set(draft.tags.filter(tag => typeof tag === 'string'))] : [],
+    snapshots: Array.isArray(draft.snapshots)
+      ? draft.snapshots.filter(snap => snap && typeof snap.id === 'string' && typeof snap.body === 'string' && Number.isFinite(snap.ts)).slice(-DRAFT_SNAPSHOT_LIMIT)
+      : [],
     scratchpad: typeof draft.scratchpad === 'string' ? draft.scratchpad : '',
   };
 }
 
-export async function getAllDrafts(): Promise<Draft[]> {
-  const drafts = await db.drafts.orderBy('updatedAt').reverse().toArray();
-  return drafts.map(normalizeDraft);
+// Start the deadline before opening IndexedDB. If a blocked connection opens
+// after the deadline, abort before running the caller's transaction.
+function inDrafts<T>(mode: 'r' | 'rw', work: () => Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    let transaction: typeof Dexie.currentTransaction | undefined;
+    let expired = false;
+    const timer = setTimeout(() => {
+      expired = true;
+      if (transaction?.active) transaction.abort();
+      reject(new Error('Draft storage did not respond. Try again.'));
+    }, DRAFT_STORAGE_TIMEOUT_MS);
+    const run = () => db.transaction(mode, db.drafts, async () => {
+      transaction = Dexie.currentTransaction;
+      if (expired) {
+        transaction?.abort();
+        throw new Error('Draft storage did not respond. Try again.');
+      }
+      return work();
+    });
+    const operation = db.hasFailed() ? db.open().then(run) : run();
+    operation.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
 }
 
-export async function getDraft(id: string): Promise<Draft | undefined> {
-  const draft = await db.drafts.get(id);
-  return draft ? normalizeDraft(draft) : undefined;
+export function getAllDrafts(): Promise<Draft[]> {
+  return inDrafts('r', async () => (await db.drafts.orderBy('updatedAt').reverse().toArray()).map(normalizeDraft));
+}
+
+export function getDraft(id: string): Promise<Draft | undefined> {
+  return inDrafts('r', async () => {
+    const draft = await db.drafts.get(id);
+    return draft ? normalizeDraft(draft) : undefined;
+  });
 }
 
 export async function createDraft(title: string = 'Untitled'): Promise<Draft> {
@@ -90,76 +129,70 @@ export async function createDraft(title: string = 'Untitled'): Promise<Draft> {
     snapshots: [],
     scratchpad: '',
   };
-  await db.drafts.add(draft);
+  await inDrafts('rw', () => db.drafts.add(draft));
   return draft;
 }
 
 export async function updateDraft(id: string, updates: Partial<Draft>): Promise<void> {
-  await db.drafts.update(id, {
-    ...updates,
-    updatedAt: Date.now(),
+  await inDrafts('rw', () => db.drafts.update(id, { ...updates, updatedAt: Date.now() }));
+}
+
+export function updateDraftBody(id: string, body: string): Promise<void> {
+  return updateDraft(id, { body });
+}
+
+export function deleteDraft(id: string): Promise<void> {
+  return deleteDrafts([id]);
+}
+
+export function deleteDrafts(ids: string[]): Promise<void> {
+  return inDrafts('rw', () => db.drafts.bulkDelete(ids));
+}
+
+function makeSnapshot(body: string, isRestore: boolean): DraftSnapshot {
+  return { id: `snap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, body, ts: Date.now(), isRestore };
+}
+
+export function addSnapshot(draftId: string, body: string, isRestore = false): Promise<Draft> {
+  return inDrafts('rw', async () => {
+    const stored = await db.drafts.get(draftId);
+    if (!stored) throw new Error('This draft no longer exists.');
+    const draft = normalizeDraft(stored);
+    draft.snapshots = [...draft.snapshots, makeSnapshot(body, isRestore)].slice(-DRAFT_SNAPSHOT_LIMIT);
+    draft.updatedAt = Date.now();
+    await db.drafts.put(draft);
+    return draft;
   });
 }
 
-export async function updateDraftBody(id: string, body: string): Promise<void> {
-  await db.drafts.update(id, {
-    body,
-    updatedAt: Date.now(),
+export function restoreSnapshot(draftId: string, snapshotId: string, currentBody?: string): Promise<Draft> {
+  return inDrafts('rw', async () => {
+    const stored = await db.drafts.get(draftId);
+    if (!stored) throw new Error('This draft no longer exists.');
+    const draft = normalizeDraft(stored);
+    const snapshot = draft.snapshots.find(s => s.id === snapshotId);
+    if (!snapshot) throw new Error('This version no longer exists.');
+    draft.snapshots = [
+      ...draft.snapshots,
+      makeSnapshot(currentBody ?? draft.body, false),
+      makeSnapshot(snapshot.body, true),
+    ].slice(-DRAFT_SNAPSHOT_LIMIT);
+    draft.body = snapshot.body;
+    draft.updatedAt = Date.now();
+    await db.drafts.put(draft);
+    return draft;
   });
-}
-
-export async function deleteDraft(id: string): Promise<void> {
-  await db.drafts.delete(id);
-}
-
-export async function addSnapshot(draftId: string, body: string, isRestore = false): Promise<void> {
-  const draft = await getDraft(draftId);
-  if (!draft) return;
-
-  const snapshot: DraftSnapshot = {
-    id: `snap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    body,
-    ts: Date.now(),
-    isRestore,
-  };
-
-  const snapshots = [...draft.snapshots, snapshot];
-  
-  // Keep last 50 snapshots (FIFO)
-  while (snapshots.length > 50) {
-    snapshots.shift();
-  }
-
-  await updateDraft(draftId, { snapshots });
-}
-
-export async function restoreSnapshot(draftId: string, snapshotId: string): Promise<void> {
-  const draft = await getDraft(draftId);
-  if (!draft) return;
-
-  const snapshot = draft.snapshots.find(s => s.id === snapshotId);
-  if (!snapshot) return;
-
-  await addSnapshot(draftId, draft.body, false);
-
-  // Update body and create restore marker
-  await updateDraft(draftId, { body: snapshot.body });
-  await addSnapshot(draftId, snapshot.body, true);
 }
 
 /** Every draft, for backups. */
-export async function exportDrafts(): Promise<Draft[]> {
-  const drafts = await db.drafts.toArray();
-  return drafts.map(normalizeDraft);
+export function exportDrafts(): Promise<Draft[]> {
+  return inDrafts('r', async () => (await db.drafts.toArray()).map(normalizeDraft));
 }
 
-/**
- * Merge drafts from a backup. A draft that already exists keeps whichever
- * copy was updated more recently. Returns how many were written.
- */
-export async function importDrafts(drafts: Draft[]): Promise<number> {
-  let written = 0;
-  await db.transaction('rw', db.drafts, async () => {
+/** Merge drafts by ID, keeping the most recently edited copy. */
+export function importDrafts(drafts: Draft[]): Promise<number> {
+  return inDrafts('rw', async () => {
+    let written = 0;
     for (const incoming of drafts) {
       const draft = normalizeDraft(incoming);
       const current = await db.drafts.get(draft.id);
@@ -168,12 +201,12 @@ export async function importDrafts(drafts: Draft[]): Promise<number> {
         written += 1;
       }
     }
+    return written;
   });
-  return written;
 }
 
-export async function clearDrafts(): Promise<void> {
-  await db.drafts.clear();
+export function clearDrafts(): Promise<void> {
+  return inDrafts('rw', () => db.drafts.clear());
 }
 
 // Preferences stored in localStorage for simplicity
@@ -192,15 +225,17 @@ export function getDraftPrefs(): DraftPrefs {
   }
 }
 
-export function saveDraftPrefs(prefs: Partial<DraftPrefs>): void {
-  if (typeof window === 'undefined') return;
+export function saveDraftPrefs(prefs: Partial<DraftPrefs>): boolean {
+  if (typeof window === 'undefined') return false;
   
   try {
     const current = getDraftPrefs();
     const updated = { ...current, ...prefs };
     localStorage.setItem(PREFS_KEY, JSON.stringify(updated));
+    return true;
   } catch (e) {
     console.error('Failed to save draft preferences:', e);
+    return false;
   }
 }
 

@@ -1,11 +1,10 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo, useLayoutEffect } from 'react';
 import '../../styles/drafts.css';
 import {
   getAllDrafts,
-  getDraft,
   createDraft,
   updateDraft,
-  deleteDraft,
+  deleteDrafts,
   addSnapshot,
   restoreSnapshot,
   getDraftPrefs,
@@ -16,6 +15,7 @@ import {
   type DraftPrefs,
 } from '../../lib/draftStore';
 import { computeTextMetrics, extractOutline, getKeywordFrequencies, findInText, getDraftPreview, extractRecentLinesWithOffsets, type SearchMatch } from '../../lib/textMetrics';
+import { downloadLocalFile, LOCAL_UNDO_MS } from '../../utils/backup';
 import { checkGrammar } from '../../lib/grammar';
 import Editor from './Editor';
 import ToolsPanel from './ToolsPanel';
@@ -25,6 +25,9 @@ import SearchBox from './SearchBox';
 import VersionHistory from './VersionHistory';
 import Scratchpad from './Scratchpad';
 import { IconCheck, IconClose, IconCopy, IconDownload, IconHistory, IconPlus, IconSearch, IconSliders } from '../icons';
+
+type PendingSave = { body: string; timer?: number };
+type DraftRemoval = { ids: Set<string>; previous: Draft | null; replacement: string | undefined; activeId: string | null; nextActiveId: string | null };
 
 interface DraftManagerProps {
   isOpen: boolean;
@@ -43,54 +46,116 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
   const [searchCaseSensitive, setSearchCaseSensitive] = useState(false);
   const [currentSearchIndex, setCurrentSearchIndex] = useState(0);
   const [newTagInput, setNewTagInput] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'pending' | 'copied' | 'failed'>('idle');
+  const [exported, setExported] = useState<'all' | 'draft' | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [newDraftId, setNewDraftId] = useState<string | null>(null);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [persistError, setPersistError] = useState<string | null>(null);
+  const [draftNote, setDraftNote] = useState('');
+  const [removal, setRemoval] = useState<DraftRemoval | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [snapshotting, setSnapshotting] = useState(false);
 
-  const autoSaveTimerRef = useRef<number | null>(null);
-  const snapshotTimerRef = useRef<number | null>(null);
-  const lastBodyRef = useRef<string>('');
-  // True while keystrokes are waiting out the 1s autosave debounce. The
-  // background sync below must not overwrite the editor while this is set.
-  const dirtyRef = useRef<boolean>(false);
-  // Render-mirror so interval callbacks always see the latest draft without
-  // re-subscribing (re-subscribing is what used to reset the snapshot timer
-  // on every keystroke).
+  const savesRef = useRef(new Map<string, PendingSave>());
+  const removalRef = useRef<DraftRemoval | null>(null);
+  const removalTimer = useRef<number | undefined>(undefined);
   const currentDraftRef = useRef<Draft | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const listScroll = useRef(0);
+  const screenScroll = useRef(0);
+  const lastSnapshotRef = useRef<string | undefined>(undefined);
+  const feedbackTimer = useRef<number | undefined>(undefined);
+  const copyAttempt = useRef(0);
+  const newTitleRef = useRef<HTMLInputElement>(null);
 
   const flagPersistError = useCallback(() => {
-    setPersistError('Could not save. This browser is blocking storage, or it is full. Your text is still on screen, so copy it somewhere safe.');
+    setPersistError('Could not save this draft to browser storage. Your text is still here to copy or download.');
   }, []);
 
-  const loadDrafts = useCallback(async () => {
-    const allDrafts = await getAllDrafts();
-    setDrafts(allDrafts);
-    
-    const activeDraftId = getActiveDraftId();
-    if (activeDraftId) {
-      const activeDraft = await getDraft(activeDraftId);
-      if (activeDraft) {
-        setCurrentDraft(activeDraft);
-        return;
-      }
-    }
-    
-    if (allDrafts.length > 0 && !currentDraft) {
-      setCurrentDraft(allDrafts[0] || null);
-    }
-  }, [currentDraft]);
+  const selectDraft = useCallback((draft: Draft | null) => {
+    currentDraftRef.current = draft;
+    setCurrentDraft(draft);
+    lastSnapshotRef.current = draft?.snapshots.at(-1)?.body ?? draft?.body;
+    setCurrentSearchIndex(0);
+    setNewTagInput('');
+    setCopyStatus('idle');
+    setExported(null);
+    copyAttempt.current += 1;
+  }, []);
 
-  // Load drafts on mount and sync from archive
-  useEffect(() => {
-    if (isOpen) {
-      void Promise.resolve().then(loadDrafts);
-    }
-  }, [isOpen, loadDrafts]);
-
-  // Mirror for interval callbacks (see dirtyRef/snapshot notes below).
+  // Snapshot edits and background refreshes need the latest editor state.
   useEffect(() => {
     currentDraftRef.current = currentDraft;
   }, [currentDraft]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    let reading = false;
+    let initial = true;
+    let available = true;
+    const refresh = async () => {
+      if (reading || !available) return;
+      reading = true;
+      try {
+        const stored = await getAllDrafts();
+        if (!active) return;
+        const all = stored.map(draft => {
+          const pending = savesRef.current.get(draft.id);
+          return pending ? { ...draft, body: pending.body } : draft;
+        });
+        setDrafts(all);
+        const current = currentDraftRef.current;
+        const currentId = current?.id;
+        if (initial) {
+          const available = all.filter(draft => !removalRef.current?.ids.has(draft.id));
+          const selected = available.find(draft => draft.id === currentId)
+            ?? available.find(draft => draft.id === getActiveDraftId())
+            ?? available[0];
+          if (selected?.id === currentId && selected) setCurrentDraft(selected);
+          else selectDraft(selected ?? null);
+          setPrefs(getDraftPrefs());
+        } else if (currentId && currentId === getActiveDraftId() && !savesRef.current.has(currentId)) {
+          // Only sync the draft Zen is writing. Keep local text that could
+          // not be saved in preference to the older version from storage.
+          const updated = all.find(draft => draft.id === currentId);
+          if (updated && updated.body !== current?.body) setCurrentDraft(updated);
+        }
+        initial = false;
+        setLoadState('ready');
+      } catch {
+        available = false;
+        if (active) setLoadState('failed');
+      } finally {
+        reading = false;
+      }
+    };
+    void refresh();
+    const interval = window.setInterval(() => void refresh(), 2000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [isOpen, loadAttempt, selectDraft]);
+
+  const visibleDrafts = useMemo(
+    () => removal ? drafts.filter(draft => !removal.ids.has(draft.id)) : drafts,
+    [drafts, removal],
+  );
+
+  useLayoutEffect(() => {
+    if (isOpen && listRef.current) listRef.current.scrollTop = listScroll.current;
+  }, [isOpen, visibleDrafts.length]);
+
+  useLayoutEffect(() => {
+    if (isOpen && overlayRef.current) overlayRef.current.scrollTop = screenScroll.current;
+  }, [isOpen]);
+
+  useEffect(() => () => {
+    window.clearTimeout(removalTimer.current);
+    window.clearTimeout(feedbackTimer.current);
+    for (const pending of savesRef.current.values()) window.clearTimeout(pending.timer);
+  }, []);
 
   // Focus choreography for the full-screen overlay: move focus in on open
   // (the draft title when it has rendered), contain Tab while open, lock
@@ -104,8 +169,8 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
 
     const focusTimer = window.setTimeout(() => {
       const title = overlay?.querySelector<HTMLInputElement>('input[aria-label="Draft title"]');
-      if (title) title.focus();
-      else overlay?.focus();
+      if (title) title.focus({ preventScroll: true });
+      else overlay?.focus({ preventScroll: true });
     }, 0);
 
     const FOCUSABLE = [
@@ -152,169 +217,184 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
     };
   }, [isOpen]);
 
-  // Refresh the list and the active draft every 2 seconds while open, so a
-  // Zen session autosaving in the background shows up without a reopen.
-  useEffect(() => {
-    if (!isOpen) return;
+  const persistBody = useCallback(async (id: string, pending: PendingSave) => {
+    delete pending.timer;
+    try {
+      await updateDraft(id, { body: pending.body });
+      if (savesRef.current.get(id) === pending) savesRef.current.delete(id);
+    } catch {
+      if (savesRef.current.get(id) === pending) flagPersistError();
+    }
+  }, [flagPersistError]);
 
-    const syncInterval = setInterval(() => {
-      getAllDrafts()
-        .then(allDrafts => {
-          setDrafts(allDrafts);
-
-          // Never clobber keystrokes that are still waiting out the autosave
-          // debounce: if dirty, our pending save wins and the refresh waits.
-          const ref = currentDraftRef.current;
-          if (!ref || dirtyRef.current) return;
-          const activeDraftId = getActiveDraftId();
-          if (activeDraftId === ref.id) {
-            getDraft(activeDraftId)
-              .then(updated => {
-                if (updated && updated.body !== currentDraftRef.current?.body) {
-                  setCurrentDraft(updated);
-                  lastBodyRef.current = updated.body;
-                }
-              })
-              .catch(() => {});
-          }
-        })
-        .catch(() => {});
-    }, 2000);
-
-    return () => clearInterval(syncInterval);
-  }, [isOpen]);
+  const handleBodyChange = useCallback((body: string) => {
+    if (!currentDraft) return;
+    const { id } = currentDraft;
+    setCurrentDraft(prev => prev ? { ...prev, body } : null);
+    setDrafts(prev => prev.map(draft => draft.id === id ? { ...draft, body } : draft));
+    setPersistError(null);
+    setCopyStatus('idle');
+    setExported(null);
+    copyAttempt.current += 1;
+    window.clearTimeout(savesRef.current.get(id)?.timer);
+    const pending = { body, timer: window.setTimeout(() => void persistBody(id, pending), 1000) };
+    savesRef.current.set(id, pending);
+  }, [currentDraft, persistBody]);
 
   const handleCreateDraft = async () => {
-    const draft = await createDraft('');
-    setDrafts(prev => [draft, ...prev]);
-    setCurrentDraft(draft);
-    setActiveDraftId(draft.id);
-    window.setTimeout(() => {
-      overlayRef.current?.querySelector<HTMLInputElement>('input[aria-label="Draft title"]')?.focus();
-    }, 0);
+    if (creating) return;
+    setCreating(true);
+    setPersistError(null);
+    try {
+      const draft = await createDraft('');
+      setDrafts(prev => [draft, ...prev.filter(item => item.id !== draft.id)]);
+      selectDraft(draft);
+      setActiveDraftId(draft.id);
+      setNewDraftId(draft.id);
+      listScroll.current = 0;
+      if (listRef.current) listRef.current.scrollTop = 0;
+      window.requestAnimationFrame(() => newTitleRef.current?.focus());
+    } catch {
+      setPersistError('Could not create a draft. Check browser storage and try again.');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const showExported = (where: 'all' | 'draft') => {
+    window.clearTimeout(feedbackTimer.current);
+    setExported(where);
+    feedbackTimer.current = window.setTimeout(() => setExported(null), 2000);
   };
 
   const handleExportAll = () => {
-    if (drafts.length === 0) return;
-    const data = JSON.stringify(drafts, null, 2);
-    const blob = new Blob([data], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `zen-drafts-${new Date().toISOString().split('T')[0]}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    if (!visibleDrafts.length) return;
+    try {
+      downloadLocalFile(JSON.stringify(visibleDrafts, null, 2), `zen-drafts-${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
+      showExported('all');
+    } catch {
+      setPersistError('Could not export drafts. Try again.');
+    }
   };
 
   const handleCopyDraft = async () => {
-    if (!currentDraft) return;
+    if (!currentDraft || copyStatus === 'pending') return;
+    const attempt = ++copyAttempt.current;
+    setCopyStatus('pending');
+    let timer: number | undefined;
     try {
-      await navigator.clipboard.writeText(currentDraft.body);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      await Promise.race([
+        navigator.clipboard.writeText(currentDraft.body),
+        new Promise<never>((_, reject) => {
+          timer = window.setTimeout(() => reject(new Error('Clipboard timed out.')), 3000);
+        }),
+      ]);
+      if (attempt === copyAttempt.current) setCopyStatus('copied');
     } catch {
-      // clipboard access fallback
+      if (attempt === copyAttempt.current) setCopyStatus('failed');
+    } finally {
+      window.clearTimeout(timer);
     }
   };
 
   const handleExportDraft = () => {
     if (!currentDraft) return;
     const safeTitle = (currentDraft.title || 'draft').replace(/[^a-z0-9]/gi, '_').toLowerCase();
-    const blob = new Blob([currentDraft.body], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${safeTitle}.md`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleClearAll = async () => {
-    if (drafts.length === 0) return;
-    if (!confirm(`Delete all ${drafts.length} ${drafts.length === 1 ? 'draft' : 'drafts'}? This cannot be undone.`)) return;
-    
-    await Promise.all(drafts.map(draft => deleteDraft(draft.id)));
-    
-    setDrafts([]);
-    setCurrentDraft(null);
-  };
-
-  const handleSelectDraft = async (id: string) => {
-    const draft = await getDraft(id);
-    if (draft) {
-      setCurrentDraft(draft);
-      lastBodyRef.current = draft.body;
-      setActiveDraftId(id);
+    try {
+      downloadLocalFile(currentDraft.body, `${safeTitle}.md`, 'text/markdown;charset=utf-8');
+      showExported('draft');
+    } catch {
+      setPersistError('Could not export this draft. Try again.');
     }
   };
 
-  // Auto-save with debounce (1s). Failures are surfaced, never swallowed:
-  // an unhandled IndexedDB rejection used to leave the UI looking saved.
-  const handleBodyChange = useCallback((body: string) => {
-    if (!currentDraft) return;
-
-    setCurrentDraft(prev => prev ? { ...prev, body } : null);
-    dirtyRef.current = true;
-    setPersistError(null);
-
-    if (autoSaveTimerRef.current !== null) {
-      window.clearTimeout(autoSaveTimerRef.current);
+  const revealRemovedDrafts = (pending: DraftRemoval) => {
+    removalRef.current = null;
+    setRemoval(null);
+    if (pending.previous && currentDraftRef.current?.id === pending.replacement) {
+      selectDraft(pending.previous);
     }
+    if (pending.activeId !== pending.nextActiveId && getActiveDraftId() === pending.nextActiveId) {
+      setActiveDraftId(pending.activeId);
+    }
+  };
 
-    autoSaveTimerRef.current = window.setTimeout(() => {
-      updateDraft(currentDraft.id, { body })
-        .then(() => {
-          dirtyRef.current = false;
-          lastBodyRef.current = body;
-        })
-        .catch(() => {
-          flagPersistError();
-        });
-    }, 1000);
-  }, [currentDraft, flagPersistError]);
+  const focusUndo = useCallback((button: HTMLButtonElement | null) => {
+    button?.focus({ preventScroll: true });
+  }, []);
 
-  // Periodic snapshots (120s). Keyed on the draft id with a ref mirror, so
-  // typing no longer resubscribes (and starves) the timer on every keystroke.
+  const handleRemove = (ids: string[]) => {
+    if (!ids.length || removalRef.current) return;
+    const removing = new Set(ids);
+    const previous = currentDraft && removing.has(currentDraft.id) ? currentDraft : null;
+    const replacement = previous ? drafts.find(draft => !removing.has(draft.id)) : currentDraft;
+    const activeId = getActiveDraftId();
+    const nextActiveId = activeId && removing.has(activeId) ? replacement?.id ?? null : activeId;
+    const pending = { ids: removing, previous, replacement: replacement?.id, activeId, nextActiveId };
+    removalRef.current = pending;
+    setRemoval(pending);
+    setDraftNote('');
+    if (previous) selectDraft(replacement ?? null);
+    if (activeId !== nextActiveId) setActiveDraftId(nextActiveId);
+    removalTimer.current = window.setTimeout(async () => {
+      setDeleting(true);
+      try {
+        await deleteDrafts(ids);
+        for (const id of ids) {
+          window.clearTimeout(savesRef.current.get(id)?.timer);
+          savesRef.current.delete(id);
+        }
+        setDrafts(prev => prev.filter(draft => !removing.has(draft.id)));
+        removalRef.current = null;
+        setRemoval(null);
+        setDraftNote(ids.length === 1 ? 'Draft deleted.' : 'Drafts deleted.');
+      } catch {
+        revealRemovedDrafts(pending);
+        setPersistError('Could not delete drafts. Try again.');
+      } finally {
+        setDeleting(false);
+      }
+    }, LOCAL_UNDO_MS);
+  };
+
+  const saveSnapshot = useCallback(async (draft: Draft, manual: boolean) => {
+    if (manual) {
+      setSnapshotting(true);
+      setDraftNote('Saving version…');
+    }
+    try {
+      const saved = await addSnapshot(draft.id, draft.body);
+      if (currentDraftRef.current?.id === draft.id) {
+        lastSnapshotRef.current = draft.body;
+        setCurrentDraft(prev => prev?.id === draft.id ? { ...prev, snapshots: saved.snapshots } : prev);
+      }
+      if (manual) setDraftNote('Version saved.');
+    } catch {
+      setDraftNote('');
+      setPersistError('Could not save a version. The draft is still open.');
+    } finally {
+      if (manual) setSnapshotting(false);
+    }
+  }, []);
+
   const currentDraftId = currentDraft?.id;
   useEffect(() => {
-    if (!currentDraftId) return;
-
-    snapshotTimerRef.current = window.setInterval(() => {
-      const ref = currentDraftRef.current;
-      if (ref && ref.id === currentDraftId && ref.body !== lastBodyRef.current) {
-        addSnapshot(currentDraftId, ref.body)
-          .then(() => {
-            lastBodyRef.current = ref.body;
-          })
-          .catch(() => {});
-      }
+    if (!isOpen || !currentDraftId) return;
+    const timer = window.setInterval(() => {
+      const draft = currentDraftRef.current;
+      if (draft?.id === currentDraftId && draft.body !== lastSnapshotRef.current) void saveSnapshot(draft, false);
     }, 120000);
-
-    return () => {
-      if (snapshotTimerRef.current !== null) {
-        window.clearInterval(snapshotTimerRef.current);
-      }
-    };
-  }, [currentDraftId]);
+    return () => window.clearInterval(timer);
+  }, [isOpen, currentDraftId, saveSnapshot]);
 
   const handleManualSnapshot = useCallback(() => {
-    if (!currentDraft) return;
-    addSnapshot(currentDraft.id, currentDraft.body)
-      .then(() => {
-        lastBodyRef.current = currentDraft.body;
-      })
-      .catch(() => {
-        flagPersistError();
-      });
-  }, [currentDraft, flagPersistError]);
+    const draft = currentDraftRef.current;
+    if (draft && !snapshotting) void saveSnapshot(draft, true);
+  }, [saveSnapshot, snapshotting]);
 
   const handlePrefsChange = useCallback((updates: Partial<DraftPrefs>) => {
-    setPrefs(prev => {
-      const next = { ...prev, ...updates };
-      return next;
-    });
-    const current = getDraftPrefs();
-    saveDraftPrefs({ ...current, ...updates });
+    setPrefs(prev => ({ ...prev, ...updates }));
+    if (!saveDraftPrefs(updates)) setPersistError('Writing tools changed for this page. Browser storage could not save them.');
   }, []);
 
   // Derived text work is keyed on the body, not on `currentDraft`. Changing
@@ -328,8 +408,8 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
   }, [draftBody]);
 
   const outline = useMemo(() => {
-    return draftBody && prefs.outline ? extractOutline(draftBody) : [];
-  }, [draftBody, prefs.outline]);
+    return draftBody && (prefs.outline || (commandPaletteOpen && prefs.quickJump)) ? extractOutline(draftBody) : [];
+  }, [draftBody, prefs.outline, prefs.quickJump, commandPaletteOpen]);
 
   const grammarIssues = useMemo(() => {
     return draftBody && prefs.grammar ? checkGrammar(draftBody) : [];
@@ -343,7 +423,7 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
 
   const searchMatches = useMemo(() => {
     if (!draftBody || !searchQuery.trim()) return [];
-    return findInText(draftBody, searchQuery, searchCaseSensitive);
+    return findInText(draftBody, searchQuery.trim(), searchCaseSensitive);
   }, [draftBody, searchQuery, searchCaseSensitive]);
 
   const handleSearch = useCallback((query: string, caseSensitive: boolean) => {
@@ -366,28 +446,43 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
 
   const handleRestoreSnapshot = useCallback(async (snapshotId: string) => {
     if (!currentDraft) return;
+    const { id, body } = currentDraft;
+    const pending = savesRef.current.get(id);
+    window.clearTimeout(pending?.timer);
     try {
-      await restoreSnapshot(currentDraft.id, snapshotId);
-      const updated = await getDraft(currentDraft.id);
-      if (updated) {
-        setCurrentDraft(updated);
-        lastBodyRef.current = updated.body;
+      const restored = await restoreSnapshot(id, snapshotId, body);
+      if (pending && savesRef.current.get(id) === pending) savesRef.current.delete(id);
+      if (currentDraftRef.current?.id === id) {
+        setCurrentDraft(restored);
+        lastSnapshotRef.current = restored.body;
       }
-    } catch {
-      flagPersistError();
+      setDrafts(prev => prev.map(draft => draft.id === id ? restored : draft));
+      setDraftNote('Version restored. Your previous text is in history.');
+    } catch (error) {
+      if (pending && savesRef.current.get(id) === pending) void persistBody(id, pending);
+      throw error;
     }
-  }, [currentDraft, flagPersistError]);
+  }, [currentDraft, persistBody]);
 
   const handleTitleChange = useCallback((title: string) => {
     if (!currentDraft) return;
     setCurrentDraft(prev => prev ? { ...prev, title } : null);
+    setDrafts(prev => prev.map(draft => draft.id === currentDraft.id ? { ...draft, title } : draft));
+    if (title.trim()) setNewDraftId(null);
     updateDraft(currentDraft.id, { title }).catch(() => flagPersistError());
   }, [currentDraft, flagPersistError]);
 
   const handleAddTag = useCallback(() => {
     if (!currentDraft || !newTagInput.trim()) return;
-    const newTags = [...currentDraft.tags, newTagInput.trim()];
+    const tag = newTagInput.trim();
+    if (currentDraft.tags.includes(tag)) {
+      setDraftNote(`“${tag}” is already a tag.`);
+      return;
+    }
+    const newTags = [...currentDraft.tags, tag];
+    setDraftNote('');
     setCurrentDraft(prev => prev ? { ...prev, tags: newTags } : null);
+    setDrafts(prev => prev.map(draft => draft.id === currentDraft.id ? { ...draft, tags: newTags } : draft));
     updateDraft(currentDraft.id, { tags: newTags }).catch(() => flagPersistError());
     setNewTagInput('');
   }, [currentDraft, newTagInput, flagPersistError]);
@@ -396,12 +491,14 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
     if (!currentDraft) return;
     const newTags = currentDraft.tags.filter(t => t !== tag);
     setCurrentDraft(prev => prev ? { ...prev, tags: newTags } : null);
+    setDrafts(prev => prev.map(draft => draft.id === currentDraft.id ? { ...draft, tags: newTags } : draft));
     updateDraft(currentDraft.id, { tags: newTags }).catch(() => flagPersistError());
   }, [currentDraft, flagPersistError]);
 
   const handleScratchpadChange = useCallback((scratchpad: string) => {
     if (!currentDraft) return;
     setCurrentDraft(prev => prev ? { ...prev, scratchpad } : null);
+    setDrafts(prev => prev.map(draft => draft.id === currentDraft.id ? { ...draft, scratchpad } : draft));
     updateDraft(currentDraft.id, { scratchpad }).catch(() => flagPersistError());
   }, [currentDraft, flagPersistError]);
 
@@ -420,7 +517,7 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
   // selected, so you land where you were looking.
   const closeSearch = useCallback(() => {
     setSearchOpen(false);
-    const match = searchMatches[currentSearchIndex];
+    const match = searchMatches[Math.min(currentSearchIndex, searchMatches.length - 1)];
     if (match) {
       window.dispatchEvent(new CustomEvent('draftJumpTo', { detail: { index: match.index, length: match.length } }));
     } else {
@@ -432,9 +529,7 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
     if (!isOpen) return undefined;
     
     const handleKeyDown = (e: KeyboardEvent) => {
-      const userAgent = navigator.userAgent?.toLowerCase() ?? '';
-      const isMac = userAgent.includes('mac');
-      const mod = isMac ? e.metaKey : e.ctrlKey;
+      const mod = e.metaKey || e.ctrlKey;
 
       if (e.key === 'Escape') {
         // Escape closes the topmost thing: the jump palette, version history,
@@ -444,7 +539,7 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
         // and find bar used to be left to close themselves, which only worked
         // while their own field had focus; anywhere else Escape did nothing.)
         e.preventDefault();
-        e.stopPropagation();
+        e.stopImmediatePropagation();
         if (commandPaletteOpen) {
           closeCommandPalette();
         } else if (versionHistoryOpen) {
@@ -480,12 +575,12 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
 
       if (mod && e.key === '1') {
         e.preventDefault();
-        setPrefs(prev => ({ ...prev, outline: !prev.outline }));
+        handlePrefsChange({ outline: !prefs.outline });
       }
 
       if (mod && e.key === '2') {
         e.preventDefault();
-        setPrefs(prev => ({ ...prev, scratchpad: !prev.scratchpad }));
+        handlePrefsChange({ scratchpad: !prefs.scratchpad });
       }
 
       if (mod && e.key === 's') {
@@ -499,7 +594,7 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
     // pause menu from opening behind the overlay.
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [isOpen, handleManualSnapshot, commandPaletteOpen, searchOpen, versionHistoryOpen, toolsPanelOpen, onClose, closeSearch, closeCommandPalette, prefs.quickJump, prefs.search]);
+  }, [isOpen, handleManualSnapshot, commandPaletteOpen, searchOpen, versionHistoryOpen, toolsPanelOpen, onClose, closeSearch, closeCommandPalette, prefs.quickJump, prefs.search, prefs.outline, prefs.scratchpad, handlePrefsChange]);
 
 
   if (!isOpen) return null;
@@ -515,7 +610,7 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
   const showNotes = (prefs.grammar && grammarIssues.length > 0) || (prefs.keywordHighlighter && keywordFrequencies.length > 0);
 
   return (
-    <div ref={overlayRef} tabIndex={-1} className="drafts-screen" role="dialog" aria-modal="true" aria-labelledby="drafts-title">
+    <div ref={overlayRef} tabIndex={-1} className="drafts-screen" onScroll={event => { screenScroll.current = event.currentTarget.scrollTop; }} role="dialog" aria-modal="true" aria-labelledby="drafts-title">
       <div className="drafts-layout">
         <div className="drafts-side">
           <div className="drafts-side-head">
@@ -525,16 +620,24 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
             </button>
           </div>
 
-          <button type="button" className="btn btn-outline btn-block drafts-new" onClick={handleCreateDraft}>
+          <button type="button" className="btn btn-outline btn-block drafts-new" disabled={creating || loadState !== 'ready'} onClick={handleCreateDraft}>
             <IconPlus />
-            New draft
+            {creating ? 'Creating…' : 'New draft'}
           </button>
 
-          {drafts.length === 0 ? (
-            <p className="drafts-empty">Nothing here yet. Words you type in Zen mode are kept here, or start a new draft.</p>
-          ) : (
-            <ul className="drafts-list" aria-label="Drafts">
-              {drafts.map(draft => {
+          {loadState === 'loading' && <p className="drafts-empty" role="status">Loading drafts…</p>}
+          {loadState === 'failed' && (
+            <div className="drafts-empty">
+              <p role="alert">Could not read drafts from browser storage.</p>
+              <button type="button" className="btn btn-outline" onClick={() => {
+                setLoadState('loading');
+                setLoadAttempt(attempt => attempt + 1);
+              }}>Retry loading drafts</button>
+            </div>
+          )}
+          {visibleDrafts.length > 0 && (
+            <ul ref={listRef} className="drafts-list" aria-label="Drafts" onScroll={event => { listScroll.current = event.currentTarget.scrollTop; }}>
+              {visibleDrafts.map(draft => {
                 const isActive = currentDraft?.id === draft.id;
                 const displayTitle = draft.title.trim() || 'Untitled';
                 const previewText = getDraftPreview(draft.body);
@@ -544,14 +647,14 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
                   <li key={draft.id}>
                     <button
                       type="button"
-                      onClick={() => handleSelectDraft(draft.id)}
+                      onClick={() => { selectDraft(draft); setActiveDraftId(draft.id); }}
                       className="draft-item"
                       aria-current={isActive ? 'true' : undefined}
                     >
                       <span className="draft-item-title" title={displayTitle}>{displayTitle}</span>
                       {previewText && <span className="draft-item-preview">{previewText}</span>}
                       <span className="draft-item-meta">
-                        {listDate(draft.updatedAt)}
+                        {draft.id === newDraftId ? 'New draft' : listDate(draft.updatedAt)}
                         {tagsToShow.length > 0 && `, tagged ${tagsToShow.join(', ')}`}
                       </span>
                     </button>
@@ -561,18 +664,40 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
             </ul>
           )}
 
-          <div className="drafts-side-foot">
-            <button type="button" className="btn" onClick={handleExportAll} disabled={drafts.length === 0}>
-              Export all
-            </button>
-            <button type="button" className="btn btn-danger" onClick={handleClearAll} disabled={drafts.length === 0}>
-              Delete all drafts
-            </button>
-            <p className="sheet-meta">{drafts.length} {drafts.length === 1 ? 'draft' : 'drafts'}</p>
-          </div>
+          {visibleDrafts.length > 0 && (
+            <div className="drafts-side-foot">
+              <button type="button" className="btn" onClick={handleExportAll}>
+                {exported === 'all' ? 'Exported' : 'Export all'}
+              </button>
+              <button type="button" className="btn" onClick={() => handleRemove(visibleDrafts.map(draft => draft.id))} disabled={!!removal}>
+                Delete all drafts
+              </button>
+              <p className="sheet-meta">{visibleDrafts.length} {visibleDrafts.length === 1 ? 'draft' : 'drafts'}</p>
+            </div>
+          )}
+          {removal && (
+            <div className="draft-removal">
+              <p role="status">{deleting ? 'Deleting…' : removal.ids.size === 1 ? 'Draft removed.' : `${removal.ids.size} drafts removed.`}</p>
+              {!deleting && <button type="button" className="btn btn-outline" onClick={() => {
+                window.clearTimeout(removalTimer.current);
+                revealRemovedDrafts(removal);
+                setDraftNote(removal.ids.size === 1 ? 'Draft kept.' : 'Drafts kept.');
+                window.requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus({ preventScroll: true }));
+              }} ref={focusUndo}>Undo delete</button>}
+            </div>
+          )}
+          {draftNote && <p className="draft-library-note" role="status">{draftNote}</p>}
         </div>
 
         <div className="drafts-main">
+          {persistError && (
+            <div role="alert" className="drafts-alert">
+              <p>{persistError}</p>
+              <button type="button" className="sheet-close" onClick={() => setPersistError(null)} aria-label="Dismiss">
+                <IconClose />
+              </button>
+            </div>
+          )}
           {currentDraft ? (
             <>
               <div className="drafts-bar">
@@ -598,13 +723,13 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
                       <span>Find</span>
                     </button>
                   )}
-                  <button type="button" className="act" onClick={handleCopyDraft} title="Copy the text of this draft">
-                    {copied ? <IconCheck /> : <IconCopy />}
-                    <span>{copied ? 'Copied' : 'Copy'}</span>
+                  <button type="button" className="act" data-draft-ack={copyStatus === 'pending' || copyStatus === 'copied' ? '' : undefined} onClick={handleCopyDraft} disabled={copyStatus === 'pending'} title="Copy the text of this draft">
+                    {copyStatus === 'copied' ? <IconCheck /> : <IconCopy />}
+                    <span>{copyStatus === 'pending' ? 'Copying…' : copyStatus === 'copied' ? 'Copied' : 'Copy'}</span>
                   </button>
-                  <button type="button" className="act" onClick={handleExportDraft} title="Download as a Markdown file">
+                  <button type="button" className="act" data-draft-ack={exported === 'draft' ? '' : undefined} onClick={handleExportDraft} title="Download as a Markdown file">
                     <IconDownload />
-                    <span>Download</span>
+                    <span>{exported === 'draft' ? 'Exported' : 'Download'}</span>
                   </button>
                   <button type="button" className="act" onClick={() => setVersionHistoryOpen(true)} title="Earlier versions of this draft">
                     <IconHistory />
@@ -623,17 +748,7 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
                 </div>
               </div>
 
-              {/* Storage failure: drafts look saved by default, so a failed
-                  write must say so out loud. */}
-              {persistError && (
-                <div role="alert" className="drafts-alert">
-                  <p>{persistError}</p>
-                  <button type="button" className="sheet-close" onClick={() => setPersistError(null)} aria-label="Dismiss">
-                    <IconClose />
-                  </button>
-                </div>
-              )}
-
+              {copyStatus === 'failed' && <p className="draft-library-note draft-action-note" role="alert">Could not copy. Select the text and copy it from the editor.</p>}
               <div className="drafts-body">
                 {prefs.outline && (
                   <ResizableOutline
@@ -646,6 +761,7 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
                 <div className="draft-column">
                   <div className="draft-head">
                     <input
+                      ref={newTitleRef}
                       type="text"
                       aria-label="Draft title"
                       value={currentDraft.title}
@@ -678,13 +794,18 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
                   </div>
 
                   <Editor
+                    key={currentDraft.id}
                     draft={currentDraft}
                     onChange={handleBodyChange}
                     grammarIssues={grammarIssues}
                     searchMatches={searchOpen ? searchMatches : NO_MATCHES}
-                    currentMatchIndex={currentSearchIndex}
+                    currentMatchIndex={Math.min(currentSearchIndex, Math.max(0, searchMatches.length - 1))}
                     highlightedWords={highlightedWords}
                   />
+
+                  <div className="draft-editor-foot">
+                    <button type="button" className="btn" onClick={() => handleRemove([currentDraft.id])} disabled={!!removal}>Delete draft</button>
+                  </div>
 
                   {showNotes && (
                     <div className="draft-notes">
@@ -726,13 +847,9 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
                 )}
               </div>
             </>
-          ) : (
+          ) : loadState === 'ready' && (
             <div className="drafts-blank">
-              <p>{drafts.length === 0 ? 'A blank page.' : 'Pick a draft from the list, or start a new one.'}</p>
-              <button type="button" className="btn btn-primary" onClick={handleCreateDraft}>
-                <IconPlus />
-                New draft
-              </button>
+              <p>{visibleDrafts.length === 0 ? 'Drafts you write here or in Zen mode appear in this list.' : 'Choose a draft to open it.'}</p>
             </div>
           )}
         </div>
@@ -743,6 +860,9 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
         onClose={closeTools}
         prefs={prefs}
         onPrefsChange={handlePrefsChange}
+        onSaveVersion={currentDraft ? handleManualSnapshot : undefined}
+        savingVersion={snapshotting}
+        versionSaved={draftNote === 'Version saved.'}
       />
 
       {prefs.quickJump && (
@@ -759,10 +879,12 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
         <SearchBox
           isOpen={searchOpen}
           onClose={closeSearch}
+          query={searchQuery}
+          caseSensitive={searchCaseSensitive}
           onSearch={handleSearch}
           onNext={handleNextMatch}
           onPrevious={handlePreviousMatch}
-          currentMatch={currentSearchIndex}
+          currentMatch={Math.min(currentSearchIndex, Math.max(0, searchMatches.length - 1))}
           totalMatches={searchMatches.length}
         />
       )}
@@ -775,7 +897,6 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
           isOpen={versionHistoryOpen}
           onClose={closeHistory}
           snapshots={currentDraft.snapshots}
-          currentBody={currentDraft.body}
           onRestore={handleRestoreSnapshot}
         />
       )}

@@ -31,19 +31,23 @@ test('words commit on space, the stats bar counts them, and hiding the tab recor
 test('the typed words are saved as a draft', async ({ page }) => {
   await open(page, '/zen/');
   await page.keyboard.type('a quiet line ', { delay: 20 });
-  await page.waitForTimeout(1500);
-  const body = await page.evaluate(async () => {
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('zt.activeDraft'))).toBeTruthy();
+  await expect.poll(() => page.evaluate(async () => {
     const req = indexedDB.open('ZenTypeDrafts');
     const db = await new Promise<IDBDatabase>((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
-    const tx = db.transaction('drafts', 'readonly');
-    const all = await new Promise<Array<{ body: string }>>((resolve, reject) => {
-      const r = tx.objectStore('drafts').getAll();
-      r.onsuccess = () => resolve(r.result as Array<{ body: string }>);
-      r.onerror = () => reject(r.error);
-    });
-    return all.map(d => d.body);
-  });
-  expect(body.some(b => b.startsWith('a quiet line'))).toBe(true);
+    try {
+      if (!db.objectStoreNames.contains('drafts')) return false;
+      const tx = db.transaction('drafts', 'readonly');
+      const all = await new Promise<Array<{ body: string }>>((resolve, reject) => {
+        const r = tx.objectStore('drafts').getAll();
+        r.onsuccess = () => resolve(r.result as Array<{ body: string }>);
+        r.onerror = () => reject(r.error);
+      });
+      return all.some(draft => draft.body.startsWith('a quiet line'));
+    } finally {
+      db.close();
+    }
+  })).toBe(true);
 });
 
 test('reset session from the pause menu records and reloads', async ({ page }) => {

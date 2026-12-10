@@ -31,7 +31,6 @@ const renderHistory = (isOpen: boolean, items: DraftSnapshot[]) => {
         isOpen={isOpen}
         onClose={() => {}}
         snapshots={items}
-        currentBody=""
         onRestore={() => {}}
       />
     );

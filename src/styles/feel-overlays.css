@@ -1,0 +1,121 @@
+@layer components {
+  .overlay-backdrop:has(.overlay-settings-tabs, .progress-sheet, .custom-text-sheet, .overlay-about),
+  .drafts-screen .overlay-backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .overlay-feedback,
+  .overlay-delete {
+    margin-top: 0.875rem;
+  }
+
+  .overlay-feedback:has(> :empty:only-child) {
+    display: none;
+  }
+
+  .overlay-delete {
+    border-top: 1px solid var(--ink-ghost);
+    padding-top: 0.875rem;
+    color: var(--ink);
+  }
+
+  .overlay-delete p {
+    margin-bottom: 0.75rem;
+    font-family: var(--voice-font);
+  }
+
+  .overlay-about nav {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 1rem;
+  }
+
+  .overlay-about a {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .progress-limit {
+    margin-top: 1.25rem;
+  }
+
+  .custom-text-sheet .field-area {
+    resize: vertical;
+  }
+
+  .sheet:has(.overlay-settings-tabs) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .sheet:has(.overlay-settings-tabs) > :not(#settings-panel) {
+    flex-shrink: 0;
+  }
+
+  #settings-panel {
+    min-height: 0;
+    margin-inline: -0.25rem;
+    padding-inline: 0.25rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  #settings-panel .chip,
+  #settings-panel .theme-swatch,
+  #settings-panel .select {
+    border-radius: 0.35rem;
+  }
+
+  #settings-panel .chip,
+  #settings-panel .theme-swatch,
+  .overlay-settings-tabs .tab {
+    transition: none;
+  }
+
+  html[data-motion='off'] :is(#settings-panel, .draft-tools-sheet) .switch::before,
+  html[data-motion='off'] :is(.sheet:has(.overlay-settings-tabs, .overlay-about), .progress-sheet, .custom-text-sheet, .drafts-screen)
+    :is(.btn, .act, .switch, .sheet-close, .icon-btn) {
+    transition: none;
+  }
+
+  html[data-motion='off'] :is(.sheet:has(.overlay-settings-tabs, .overlay-about), .progress-sheet, .custom-text-sheet, .drafts-screen)
+    :is(.btn, .act):active {
+    transform: none;
+  }
+
+  @media (max-width: 480px) {
+    .progress-sheet .result-figures {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (pointer: coarse) {
+    .sheet:has(.overlay-settings-tabs) .sheet-close,
+    .overlay-settings-tabs .tab,
+    #settings-panel .btn,
+    #settings-panel .chip,
+    #settings-panel .theme-swatch,
+    #settings-panel .select,
+    #settings-panel .setting-label,
+    #settings-panel .range,
+    .progress-sheet .sheet-close,
+    .custom-text-sheet .btn,
+    .sheet:has(.overlay-about) .sheet-close,
+    .overlay-about a {
+      min-height: 44px;
+    }
+
+    #settings-panel .setting-label {
+      align-content: center;
+    }
+
+    .overlay-settings-tabs .tab {
+      flex: 1 0 auto;
+      padding-inline: 0.5rem;
+    }
+  }
+}
