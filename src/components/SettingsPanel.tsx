@@ -501,6 +501,11 @@ const ZenTab: React.FC<TabProps & { patch: PatchSettings }> = ({ settings, set, 
           checked={settings.breath}
           onChange={(v) => set('breath', v)}
         />
+        <Toggle
+          label="Deepest word"
+          checked={settings.deepestWord}
+          onChange={(v) => set('deepestWord', v)}
+        />
       </section>
     </>
 );

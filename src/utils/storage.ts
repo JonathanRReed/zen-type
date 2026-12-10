@@ -180,6 +180,7 @@ export interface Settings {
   spawnDensity: number;     // 0.5 - 1.5 tokens per word
   laneStyle: 'none' | 'soft' | 'tight';
   breath: boolean;
+  deepestWord: boolean;
   markersEveryMin: number;
   ghostWindowMin: number;   // rolling ghost buffer window minutes
   statsBarMetrics?: Partial<Record<'zen' | 'quote', StatsBarMetricKey[]>>;
@@ -288,6 +289,7 @@ export const DEFAULT_SETTINGS: Settings = {
   spawnDensity: 1.0,
   laneStyle: 'soft',
   breath: false,
+  deepestWord: true,
   markersEveryMin: 2,
   ghostWindowMin: 5,
   statsBarMetrics: {
@@ -352,6 +354,7 @@ export function normalizeSettings(raw: unknown): Settings {
   normalized.audioVolume = clamp01(normalized.audioVolume, 0.6);
   normalized.ambientVolume = clamp01(normalized.ambientVolume, 0.4);
   normalized.soundEnabled = !!normalized.soundEnabled;
+  normalized.deepestWord = input.deepestWord !== false;
 
   const targetWpm = Number(normalized.targetWpm);
   normalized.targetWpm = Number.isFinite(targetWpm) && targetWpm > 0 ? Math.min(300, Math.round(targetWpm)) : 0;

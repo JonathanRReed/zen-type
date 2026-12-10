@@ -1,0 +1,23 @@
+English word ranks for Zen Typer
+
+Derived from the English data in wordfreq 3.1.1, copyright 2022 Robyn Speer.
+The derived list is licensed under Creative Commons Attribution-ShareAlike 4.0.
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Source release: https://pypi.org/project/wordfreq/3.1.1/
+Upstream notice: https://github.com/rspeer/wordfreq/blob/master/NOTICE.md
+
+We took the first 50,000 entries from top_n_list("en", 50_000), kept only
+words made of lowercase ASCII letters, and stored one word per line in the
+original order. The line number is the rank in this filtered list.
+
+wordfreq draws on Google Books Ngram Viewer, the Leeds Internet Corpus,
+Wikipedia, ParaCrawl, OPUS OpenSubtitles 2018, SUBTLEX and historical Twitter
+word counts. See the upstream notice for details and terms.
+
+Google Books Ngram Viewer: https://books.google.com/ngrams
+OpenSubtitles: https://www.opensubtitles.org/
+SUBTLEX is freely available data: https://crr.ugent.be/programs-data/subtitle-frequencies
+SUBTLEX-US: Marc Brysbaert and Boris New, 2009. https://doi.org/10.3758/BRM.41.4.977
+SUBTLEX-UK: Walter J. B. van Heuven, Pawel Mandera, Emmanuel Keuleers and Marc Brysbaert, 2014.
+https://doi.org/10.1177/1747021813511431

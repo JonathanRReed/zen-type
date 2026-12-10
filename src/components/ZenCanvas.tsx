@@ -17,6 +17,8 @@ const draftStore = () => import('../lib/draftStore');
 import { audio } from '../utils/audio';
 import { publishLiveStats, resetLiveStats } from '../utils/liveStats';
 import { feel } from '../utils/feel';
+import { EchoCooldown } from '../data/echoes';
+import { motionAllowed } from '../utils/motion';
 import {
   PROMPT_GOAL_WORDS,
   countWords,
@@ -32,6 +34,7 @@ import { markTyping, clearTyping } from '../utils/focusMode';
 import { IconClose } from './icons';
 import { isStrayTypingKey } from '../utils/strayKey';
 import { takeBackCommit, type ZenCommit } from '../utils/zenTranscript';
+import DeepestWordNote from './DeepestWordNote';
 
 // Zen mode: every committed word becomes a token that rises and fades on a
 // 2D canvas. The ambient scene behind it is the AmbientLayer's job; this file
@@ -135,6 +138,7 @@ interface PromptGoal {
   draftId: string;
   words: number;
   doneAt: number;
+  reveal?: AbortController;
 }
 
 interface ZenCanvasProps {
@@ -204,6 +208,9 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
   const [started, setStarted] = useState(false);
   const [hasCommitted, setHasCommitted] = useState(false);
   const [announcement, setAnnouncement] = useState('');
+  const echoCooldownRef = useRef<EchoCooldown | null>(null);
+  const stillEchoTimerRef = useRef<number | undefined>(undefined);
+  const [stillEcho, setStillEcho] = useState<{ x: number; y: number } | null>(null);
 
   useEffect(() => { settingsRef.current = settings; }, [settings]);
   useEffect(() => { rmRef.current = rm; }, [rm]);
@@ -319,6 +326,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       if (goalRef.current && goalRef.current.draftId !== detail.id) {
         goalRef.current = null;
         setGoalWords(null);
+        setGoalJustDone(false);
       }
       if (detail.id) {
         const id = detail.id;
@@ -355,16 +363,40 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     setActive(draft.id);
   }, []);
 
+  const revealDeepest = useCallback((goal: PromptGoal, body: string, prompt: string) => {
+    if (!getSettings().deepestWord) return;
+    const reveal = new AbortController();
+    const { dateKey, index, draftId, doneAt } = goal;
+    goal.reveal = reveal;
+    void import('../utils/deepestWord').then(async ({ findDeepestWord }) => {
+      if (reveal.signal.aborted || !getSettings().deepestWord) return;
+      const deepest = await findDeepestWord(body, prompt, reveal.signal);
+      if (!deepest || reveal.signal.aborted || !getSettings().deepestWord) return;
+      const current = readDailyPromptRecord(dateKey);
+      if (current?.draftId !== draftId || current.doneAt !== doneAt || current.deepest) return;
+      const record = writeDailyPromptRecord(dateKey, { index }, { deepest });
+      setDaily(day => day.dateKey === dateKey ? { ...day, record: record ?? { ...current, deepest } } : day);
+    }).catch(() => {
+      // The prompt is already complete if the word list is unavailable.
+    });
+  }, []);
+
   const restorePrompt = useCallback((prompt: DailyPromptState, draftId: string) => {
     const words = countWords(transcriptRef.current);
-    const doneAt = prompt.record?.doneAt || (words >= PROMPT_GOAL_WORDS ? Date.now() : 0);
-    goalRef.current = { dateKey: prompt.dateKey, index: prompt.index, draftId, words, doneAt };
-    const patch = { index: prompt.index, draftId, words, dismissed: false, ...(doneAt ? { doneAt } : {}) };
+    const previous = readDailyPromptRecord(prompt.dateKey);
+    const sameDraft = previous?.draftId === draftId;
+    const reachedGoal = !(sameDraft && previous.doneAt) && words >= PROMPT_GOAL_WORDS;
+    const doneAt = (sameDraft && previous.doneAt) || (reachedGoal ? Date.now() : 0);
+    const goal = { dateKey: prompt.dateKey, index: prompt.index, draftId, words, doneAt };
+    goalRef.current = goal;
+    const patch = { index: prompt.index, draftId, words, dismissed: false, doneAt, ...(!sameDraft && { deepest: undefined }) };
     const record = writeDailyPromptRecord(prompt.dateKey, prompt, patch);
-    setDaily({ ...prompt, record: record ?? patch });
+    setDaily({ ...prompt, record: record ?? { ...(sameDraft && previous), ...patch } });
     setGoalWords(words);
     setGoalDone(!!doneAt);
-  }, []);
+    setGoalJustDone(reachedGoal);
+    if (reachedGoal) revealDeepest(goal, transcriptRef.current, prompt.text);
+  }, [revealDeepest]);
 
   const attachPrompt = useCallback((prompt: DailyPromptState) => {
     if (draftInitPromiseRef.current) return;
@@ -454,6 +486,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       goalRef.current = null;
       setGoalWords(null);
       setGoalDone(false);
+      setGoalJustDone(false);
       // Save what went to the prompt, then let new words start a fresh
       // draft, as they would without one.
       saveDraft();
@@ -713,10 +746,13 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       tokenId, start: transcriptRef.current.length, word, delimiter, prefix, goalDoneAt: goalRef.current?.doneAt ?? 0,
     };
     const s = settingsRef.current;
+    const { width, height } = sizeRef.current;
+    const cooldown = echoCooldownRef.current ??= new EchoCooldown();
+    const echo = width > 0 && height > 0 ? cooldown.take(word, performance.now()) : null;
     const density = Math.max(0.5, Math.min(1.5, s.spawnDensity ?? 1.0));
     let landed: { x: number; y: number } | undefined;
     if (density < 1) {
-      if (Math.random() < density) landed = spawnToken(tokenId, word, delimiter);
+      if (echo || Math.random() < density) landed = spawnToken(tokenId, word, delimiter);
     } else {
       landed = spawnToken(tokenId, word, delimiter);
       if (Math.random() < density - 1) spawnToken(tokenId, word, delimiter);
@@ -724,9 +760,17 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     ensureAnimating();
     pulseInput();
     // The scene answers where the word lifts off; a full stop answers louder.
-    const { width, height } = sizeRef.current;
     if (landed && width > 0 && height > 0) {
-      feel(/[.!?\n]/.test(delimiter) ? 'sentence' : 'word', landed.x / width, landed.y / height);
+      const x = landed.x / width;
+      const y = landed.y / height;
+      if (echo) {
+        feel('echo', x, y, echo);
+        if (rmRef.current || s.performanceMode || !motionAllowed()) {
+          setStillEcho({ x, y });
+          window.clearTimeout(stillEchoTimerRef.current);
+          stillEchoTimerRef.current = window.setTimeout(() => setStillEcho(null), 720);
+        }
+      } else feel(/[.!?\n]/.test(delimiter) ? 'sentence' : 'word', x, y);
     }
 
     transcriptRef.current += prefix + word + delimiter;
@@ -746,23 +790,24 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       }
       writeDailyPromptRecord(goal.dateKey, goal, patch);
       setGoalWords(goal.words);
+      if (reachedGoal) {
+        setGoalDone(true);
+        setGoalJustDone(true);
+        setMilestone(null);
+        const rect = inputRef.current?.getBoundingClientRect();
+        if (rect && width > 0 && height > 0) feel('sentence', rect.right / width, rect.bottom / height);
+        audio.chime();
+        revealDeepest(goal, transcriptRef.current, promptTextAt(goal.index) ?? '');
+      }
     }
-    if (reachedGoal) {
-      // The one loud moment: the arc fills, the scene ripples at its end.
-      setGoalDone(true);
-      setGoalJustDone(true);
-      setMilestone({ key: -st.words, text: `${PROMPT_GOAL_WORDS} words on today's prompt.` });
-      const rect = inputRef.current?.getBoundingClientRect();
-      if (rect && width > 0 && height > 0) feel('sentence', rect.right / width, rect.bottom / height);
-      audio.chime();
-    } else if (ZEN_MILESTONES.includes(st.words)) {
+    if (!reachedGoal && ZEN_MILESTONES.includes(st.words)) {
       setMilestone({ key: st.words, text: `${st.words.toLocaleString()} words.` });
       // Let the tally agree with the note on the next frame, not a second later.
       lastStatsEmitRef.current = 0;
     }
 
     markDraftDirty();
-  }, [ensureAnimating, ensureDraftInitialized, markDraftDirty, pulseInput, spawnToken]);
+  }, [ensureAnimating, ensureDraftInitialized, markDraftDirty, pulseInput, revealDeepest, spawnToken]);
 
   const finishSitting = useCallback(async () => {
     const line = inputRef.current;
@@ -890,13 +935,20 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     st.chars -= last.word.length;
     lastStatsEmitRef.current = 0;
     const undoneWordCount = st.words + 1;
-    setMilestone(current => Math.abs(current?.key ?? 0) === undoneWordCount ? null : current);
+    setMilestone(current => current?.key === undoneWordCount ? null : current);
     const goal = goalRef.current;
     if (goal) {
       goal.words = countWords(earlier);
       const doneAt = last.goalDoneAt || (goal.words >= PROMPT_GOAL_WORDS ? goal.doneAt : 0);
-      writeDailyPromptRecord(goal.dateKey, goal, { words: goal.words, ...(goal.doneAt !== doneAt ? { doneAt } : {}) });
-      if (!doneAt) setGoalJustDone(false);
+      const uncompleted = !!goal.doneAt && !doneAt;
+      const record = writeDailyPromptRecord(goal.dateKey, goal, {
+        words: goal.words, ...(uncompleted ? { doneAt, deepest: undefined } : {}),
+      });
+      if (uncompleted) {
+        goal.reveal?.abort();
+        setGoalJustDone(false);
+        setDaily(day => ({ ...day, record }));
+      }
       goal.doneAt = doneAt;
       setGoalWords(goal.words);
       setGoalDone(!!doneAt);
@@ -1189,6 +1241,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       releaseReady();
       if (commitPulseTimerRef.current !== null) window.clearTimeout(commitPulseTimerRef.current);
       if (finishBeatRef.current !== null) window.clearTimeout(finishBeatRef.current);
+      window.clearTimeout(stillEchoTimerRef.current);
     };
   }, []);
 
@@ -1196,6 +1249,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
   const stageStyle = keyboardInset > 0 ? ({ '--zen-line-bottom': `${keyboardInset + 56}px` } as React.CSSProperties) : undefined;
 
   const promptAttached = goalWords !== null;
+  const deepest = goalDone && settings.deepestWord ? daily.record?.deepest : undefined;
   const promptDismissed = !!daily.record?.dismissed;
   const offerPrompt = returnDraft === null && !promptAttached && !started && !finishState;
   const showPromptOffer = offerPrompt && !promptDismissed && !daily.record?.draftId;
@@ -1206,6 +1260,9 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
 
   return (
     <div className="zen-stage" style={stageStyle} data-daily={dailyState}>
+      {stillEcho && (
+        <span className="zen-echo-still" style={{ left: `${stillEcho.x * 100}%`, top: `${stillEcho.y * 100}%` }} aria-hidden="true" />
+      )}
       <canvas ref={canvasRef} className="zen-canvas" aria-hidden="true" />
 
       <p className="sr-only" aria-live="polite">{announcement}</p>
@@ -1224,6 +1281,12 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       {promptAttached && (
         <div className="daily-prompt">
           <p className="daily-prompt-text">{daily.text}</p>
+          {goalDone && (
+            <div className="zen-prompt-completion">
+              {goalJustDone && <p role="status">{PROMPT_GOAL_WORDS} words on today's prompt.</p>}
+              <div aria-live="polite">{deepest && <DeepestWordNote key={deepest.word} {...deepest} today />}</div>
+            </div>
+          )}
           <p className="daily-prompt-meta">
             {goalDone && <span>Tomorrow's prompt arrives at midnight.</span>}
             <button type="button" className="daily-prompt-action" onClick={setPromptAside} aria-label="Set today's prompt aside">

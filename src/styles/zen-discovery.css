@@ -1,0 +1,44 @@
+@layer components {
+  .zen-echo-still {
+    position: absolute;
+    width: 5rem;
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(circle, color-mix(in oklab, var(--theme-accent) 22%, transparent), transparent 68%);
+    pointer-events: none;
+  }
+
+  .zen-prompt-completion,
+  .deepest-word-note,
+  .draft-item-deepest {
+    color: var(--ink-soft);
+    font-family: var(--voice-font);
+    font-size: 1rem;
+  }
+
+  .zen-prompt-completion {
+    margin-top: 0.5rem;
+  }
+
+  .zen-prompt-completion p {
+    margin: 0;
+  }
+
+  .deepest-word-note button {
+    min-height: 44px;
+    padding-inline: 0.25rem;
+    text-decoration: underline;
+    text-decoration-color: var(--ink-line);
+    text-underline-offset: 0.2em;
+  }
+
+  .deepest-word-note button:hover {
+    color: var(--ink);
+    text-decoration-color: currentColor;
+  }
+
+  .deepest-word-note p {
+    color: var(--ink-soft);
+    font-size: 0.875rem;
+  }
+}

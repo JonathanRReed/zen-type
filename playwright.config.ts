@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 // End-to-end flows against the production build in dist/, served by a small
 // static server (scripts/serve-dist.ts) that behaves like Cloudflare Pages.
 // `bun run test:e2e` builds first; set E2E_SKIP_BUILD=1 to reuse dist/.
-const PORT = 4326;
+const PORT = Number(process.env.E2E_PORT ?? 4326);
 
 export default defineConfig({
   testDir: './e2e',

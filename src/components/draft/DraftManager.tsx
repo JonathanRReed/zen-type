@@ -16,6 +16,9 @@ import {
 } from '../../lib/draftStore';
 import { computeTextMetrics, extractOutline, getKeywordFrequencies, findInText, getDraftPreview, extractRecentLinesWithOffsets, type SearchMatch } from '../../lib/textMetrics';
 import { downloadLocalFile, LOCAL_UNDO_MS } from '../../utils/backup';
+import { deepestWordsByDraft } from '../../utils/dailyPrompt';
+import { useSettings } from '../../hooks/useSettings';
+import DeepestWordNote from '../DeepestWordNote';
 import { checkGrammar } from '../../lib/grammar';
 import Editor from './Editor';
 import ToolsPanel from './ToolsPanel';
@@ -35,6 +38,7 @@ interface DraftManagerProps {
 }
 
 const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
+  const { deepestWord } = useSettings();
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [currentDraft, setCurrentDraft] = useState<Draft | null>(null);
   const [prefs, setPrefs] = useState<DraftPrefs>(() => getDraftPrefs());
@@ -599,6 +603,9 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
 
   if (!isOpen) return null;
 
+  const deepestByDraft = isOpen && deepestWord ? deepestWordsByDraft() : undefined;
+  const activeDeepest = currentDraft && deepestByDraft?.get(currentDraft.id);
+
   const listDate = (ts: number) => {
     const d = new Date(ts);
     const sameYear = d.getFullYear() === new Date().getFullYear();
@@ -642,6 +649,7 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
                 const displayTitle = draft.title.trim() || 'Untitled';
                 const previewText = getDraftPreview(draft.body);
                 const tagsToShow = draft.tags.slice(0, 2);
+                const deepest = deepestByDraft?.get(draft.id);
 
                 return (
                   <li key={draft.id}>
@@ -653,6 +661,7 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
                     >
                       <span className="draft-item-title" title={displayTitle}>{displayTitle}</span>
                       {previewText && <span className="draft-item-preview">{previewText}</span>}
+                      {deepest && <span className="draft-item-deepest">Deepest word: <em>{deepest.word}</em></span>}
                       <span className="draft-item-meta">
                         {draft.id === newDraftId ? 'New draft' : listDate(draft.updatedAt)}
                         {tagsToShow.length > 0 && `, tagged ${tagsToShow.join(', ')}`}
@@ -769,6 +778,7 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
                       className="draft-title"
                       placeholder="Untitled"
                     />
+                    {activeDeepest && <DeepestWordNote key={currentDraft.id} {...activeDeepest} />}
                     {prefs.tags && (
                       <div className="draft-tags">
                         {currentDraft.tags.map(tag => (

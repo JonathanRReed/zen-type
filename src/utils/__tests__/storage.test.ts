@@ -88,6 +88,13 @@ describe('normalizeSettings', () => {
 });
 
 describe('settings store', () => {
+  it('enables deepest word for existing settings and persists an explicit opt-out', () => {
+    expect(normalizeSettings({ theme: 'Glacier' }).deepestWord).toBe(true);
+    updateSettings({ deepestWord: false });
+    expect(getSettings().deepestWord).toBe(false);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.SETTINGS)!).deepestWord).toBe(false);
+  });
+
   it('starts from defaults when nothing is stored', () => {
     expect(getSettings()).toEqual(expect.objectContaining({ theme: 'Void', soundEnabled: false }));
   });

@@ -1,3 +1,5 @@
+import type { SceneEcho } from '../data/echoes';
+
 // The page answering back. Typing surfaces and controls report what just
 // happened here; the scene (and anything else that wants to react) listens.
 // Positions are viewport fractions, x from the left and y from the top, so a
@@ -10,6 +12,8 @@
 export type FeelKind =
   /** A word typed clean, or a word finished in Zen Mode. */
   | 'word'
+  /** A word with a scene response in Zen Mode. */
+  | 'echo'
   /** A wrong key in Quote Mode. */
   | 'miss'
   /** The end of a sentence. */
@@ -27,6 +31,7 @@ export interface FeelDetail {
   x: number;
   /** 0..1 down the viewport. */
   y: number;
+  echo?: SceneEcho;
 }
 
 export const FEEL_EVENT = 'feel';
@@ -37,13 +42,13 @@ const HAPTICS: Partial<Record<FeelKind, number | number[]>> = {
   best: [14, 70, 22],
 };
 
-export function feel(kind: FeelKind, x = 0.5, y = 0.5): void {
+export function feel(kind: FeelKind, x = 0.5, y = 0.5, echo?: SceneEcho): void {
   if (typeof window === 'undefined') return;
   const pattern = HAPTICS[kind];
   if (pattern !== undefined && typeof navigator.vibrate === 'function' && window.matchMedia?.('(pointer: coarse)').matches) {
     try { navigator.vibrate(pattern); } catch { /* blocked without a recent gesture */ }
   }
-  window.dispatchEvent(new CustomEvent<FeelDetail>(FEEL_EVENT, { detail: { kind, x, y } }));
+  window.dispatchEvent(new CustomEvent<FeelDetail>(FEEL_EVENT, { detail: { kind, x, y, ...(echo && { echo }) } }));
 }
 
 /** Report a moment at an element's position on screen (its centre-left edge for text). */
