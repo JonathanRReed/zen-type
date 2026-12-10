@@ -4,6 +4,9 @@
 
 @layer components {
   .zen-stage {
+    /* Where the writing line sits. Everything placed by the line reads this,
+       and an open on-screen keyboard overrides it inline. */
+    --zen-line-bottom: calc(8.5rem + env(safe-area-inset-bottom));
     position: absolute;
     inset: 0;
     z-index: 10;
@@ -20,7 +23,7 @@
   .zen-line {
     position: absolute;
     left: 50%;
-    bottom: calc(8.5rem + env(safe-area-inset-bottom));
+    bottom: var(--zen-line-bottom);
     width: min(92vw, 38rem);
     padding: 0.6rem 0.25rem 0.75rem;
     border: 0;
@@ -73,7 +76,7 @@
   .zen-milestone {
     position: absolute;
     left: 50%;
-    bottom: calc(13rem + env(safe-area-inset-bottom));
+    bottom: calc(var(--zen-line-bottom) + 4.5rem);
     margin: 0;
     font-family: var(--voice-font);
     font-style: italic;
@@ -109,8 +112,8 @@
   }
 
   @media (max-width: 760px) {
-    .zen-line {
-      bottom: calc(7.75rem + env(safe-area-inset-bottom));
+    .zen-stage {
+      --zen-line-bottom: calc(7.75rem + env(safe-area-inset-bottom));
     }
   }
 }

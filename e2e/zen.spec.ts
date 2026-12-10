@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { localJSON, markSeen, open, tabTo } from './helpers';
 
 test.beforeEach(async ({ page }) => {
@@ -129,4 +129,88 @@ test('Backspace on a header control takes back a whole emoji, and a key replaces
   await page.getByRole('button', { name: /theme, toggle theme/ }).focus();
   await page.keyboard.press('o');
   await expect(input).toHaveValue('o');
+});
+
+async function draftBodies(page: Page): Promise<Array<{ title: string; body: string }>> {
+  return page.evaluate(async () => {
+    const req = indexedDB.open('ZenTypeDrafts');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
+    const tx = db.transaction('drafts', 'readonly');
+    return new Promise<Array<{ title: string; body: string }>>((resolve, reject) => {
+      const r = tx.objectStore('drafts').getAll();
+      r.onsuccess = () => resolve(r.result as Array<{ title: string; body: string }>);
+      r.onerror = () => reject(r.error);
+    });
+  });
+}
+
+type DailyStore = Record<string, { prompt?: { index: number; words: number; draftId?: string; doneAt?: number; dismissed?: boolean } }>;
+
+test("writing to today's prompt fills the line to 100 words, and a reload keeps it done", async ({ page }) => {
+  await open(page, '/zen/');
+  const offer = page.getByRole('group', { name: "Today's prompt" });
+  await expect(offer).toBeVisible();
+  const promptText = (await offer.locator('.daily-offer-text').textContent())!.replace(/^Today\s*/, '').trim();
+  await offer.getByRole('button', { name: 'Write to this' }).click();
+
+  const input = page.getByLabel('Free-flow typing input');
+  await expect(input).toBeFocused();
+  await expect(offer).toHaveCount(0);
+  await expect(page.locator('.daily-prompt-text')).toHaveText(promptText);
+  const goal = page.locator('.daily-goal');
+  await expect(goal).toContainText('0 of 100 words');
+
+  // One input event per word, the way a fast typist's spaces land.
+  for (let i = 0; i < 60; i++) await page.keyboard.insertText(`word${i} `);
+  await expect(goal).toContainText('60 of 100 words');
+  await expect(goal).not.toHaveAttribute('data-done', 'true');
+  for (let i = 60; i < 102; i++) await page.keyboard.insertText(`word${i} `);
+  await expect(goal).toContainText('102 words');
+  await expect(goal).toHaveAttribute('data-done', 'true');
+  await expect(page.getByRole('status').filter({ hasText: "100 words on today's prompt." })).toBeVisible();
+  const note = page.getByText("Tomorrow's prompt arrives at midnight.");
+  await expect(note).toBeVisible();
+
+  const daily = await localJSON<DailyStore>(page, 'zt.daily');
+  const day = Object.values(daily ?? {})[0]?.prompt;
+  expect(day).toMatchObject({ words: 102 });
+  expect(day?.doneAt).toBeGreaterThan(0);
+  // The draft is titled with the date and the prompt, and holds the words.
+  await expect.poll(async () => (await draftBodies(page)).find(d => d.title.endsWith(promptText))?.body.trim().split(/\s+/).length ?? 0).toBe(102);
+
+  await page.reload();
+  await expect(page.locator('html[data-app-ready="1"]')).toHaveCount(1, { timeout: 15_000 });
+  await expect(goal).toHaveAttribute('data-done', 'true');
+  await expect(goal).toContainText('102 words');
+  await expect(note).toBeVisible();
+  await expect(page.locator('.daily-prompt-text')).toHaveText(promptText);
+  await expect(offer).toHaveCount(0);
+  // The arc is full and stays full.
+  const scale = await goal.locator('i').evaluate(el => (el as HTMLElement).style.transform);
+  expect(scale).toBe('scaleX(1)');
+});
+
+test("the prompt stays out of the way: typing hides it, and Not today is remembered", async ({ page }) => {
+  await open(page, '/zen/');
+  const offer = page.getByRole('group', { name: "Today's prompt" });
+  await expect(offer).toBeVisible();
+  await page.keyboard.type('just writing ', { delay: 20 });
+  await expect(offer).toHaveCount(0);
+  await expect(page.locator('.daily-goal')).toHaveCount(0);
+  await expect.poll(async () => (await draftBodies(page)).some(d => d.title.startsWith('Zen session') && d.body.startsWith('just writing'))).toBe(true);
+
+  await page.reload();
+  await expect(page.locator('html[data-app-ready="1"]')).toHaveCount(1, { timeout: 15_000 });
+  await offer.getByRole('button', { name: 'Not today' }).click();
+  await expect(offer).toHaveCount(0);
+  await expect(page.getByLabel('Free-flow typing input')).toBeFocused();
+  const reopen = page.getByRole('button', { name: "Today's prompt" });
+  await expect(reopen).toBeVisible();
+
+  await page.reload();
+  await expect(page.locator('html[data-app-ready="1"]')).toHaveCount(1, { timeout: 15_000 });
+  await expect(reopen).toBeVisible();
+  await expect(offer).toHaveCount(0);
+  await reopen.click();
+  await expect(offer).toBeVisible();
 });
