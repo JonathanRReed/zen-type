@@ -1,0 +1,31 @@
+---
+import AppLayout from "../layouts/AppLayout.astro";
+import DailyPassage from "../components/DailyPassage";
+import { loadQuotes } from "../utils/quotes";
+
+const quotes = await loadQuotes();
+const siteUrl = "https://zentype.jonathanrreed.com";
+const dailyUrl = `${siteUrl}/daily/`;
+---
+
+<AppLayout
+	mode="quote"
+	daily
+	heading="Daily Passage"
+	seo={{
+		title: "Daily Passage | Zen Typer",
+		description: "Type one passage a day and see if you can guess the writer. A new passage arrives at midnight, and your results stay in your browser.",
+		canonical: dailyUrl,
+		keywords: ["daily typing game", "typing practice", "guess the writer"],
+		breadcrumbItems: [
+			{ name: "Mindful typing test", url: `${siteUrl}/` },
+			{ name: "Daily Passage", url: dailyUrl },
+		],
+	}}
+>
+	<DailyPassage client:only="react" quotes={quotes}>
+		<div slot="fallback" class="quote-stage daily-stage" aria-hidden="true">
+			<div class="passage"><p class="daily-label">Daily Passage</p></div>
+		</div>
+	</DailyPassage>
+</AppLayout>

@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import AnimatedNumber from './AnimatedNumber';
 import { mistakesSentence } from '../utils/typingEngine';
 import { SHARE_CARD_TIMEOUT_MS } from '../utils/shareCard';
 import type { Rhythm } from '../utils/rhythm';
+import { dailyDateKey, dailyNumber, readDaily } from '../utils/daily';
 
 export interface QuoteCompletion {
   streak: number;
@@ -37,6 +38,22 @@ const formatClock = (seconds: number): string => {
   const total = Math.max(0, Math.round(seconds));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 };
+
+function dailyAvailable(): boolean {
+  const key = dailyDateKey();
+  return dailyNumber(key) >= 1 && !readDaily()[key]?.passage;
+}
+
+function subscribeDaily(notify: () => void): () => void {
+  window.addEventListener('storage', notify);
+  window.addEventListener('sessionRecorded', notify);
+  const timer = window.setInterval(notify, 60_000);
+  return () => {
+    window.removeEventListener('storage', notify);
+    window.removeEventListener('sessionRecorded', notify);
+    window.clearInterval(timer);
+  };
+}
 
 const PASSAGE_MILESTONES = new Set([1, 10, 25, 50, 100, 250, 500]);
 
@@ -210,6 +227,7 @@ const QuoteResult: React.FC<QuoteResultProps> = (props) => {
     }
   };
 
+  const showDaily = useSyncExternalStore(subscribeDaily, dailyAvailable, () => false);
   const noticed = observation(props);
   const difference = completion.previousSeconds === null ? null : Math.round((completion.previousSeconds - seconds) * 10) / 10;
   const race = difference === null ? '' : difference === 0
@@ -267,6 +285,9 @@ const QuoteResult: React.FC<QuoteResultProps> = (props) => {
         </button>
         <span role="status" className="sr-only">{saveState === 'ready' ? '' : SAVE_LABELS[saveState]}</span>
         <button type="button" className="btn" onClick={props.onProgress}>Progress</button>
+        {showDaily && (
+          <a className="result-daily-link" href="/daily/">Today's passage</a>
+        )}
         <button type="button" className="btn btn-toggle" aria-pressed={autoAdvance} onClick={props.onToggleAutoAdvance}>
           Auto-advance
         </button>

@@ -22,6 +22,7 @@ const PAGE_MODIFIED_DATES: Record<string, string> = {
   "/404/": "2026-09-03",
   "/about/": "2026-11-18",
   "/contact/": "2026-08-04",
+  "/daily/": "2026-12-09",
   "/privacy/": "2026-09-04",
   "/quote/": "2026-11-18",
   "/subprocessors/": "2026-09-04",

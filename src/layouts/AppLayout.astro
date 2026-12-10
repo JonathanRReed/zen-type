@@ -13,11 +13,12 @@ import AmbientLayer from "../components/AmbientLayer";
 interface Props {
 	seo: SEOProps;
 	mode: "quote" | "zen";
+	daily?: boolean;
 	/** The page's one h1. Visually hidden: the passage is the headline. */
 	heading: string;
 }
 
-const { seo, mode, heading } = Astro.props;
+const { seo, mode, heading, daily } = Astro.props;
 ---
 
 <!doctype html>
@@ -27,7 +28,7 @@ const { seo, mode, heading } = Astro.props;
 	</head>
 	<body>
 		<a href="#app" class="skip-link">Skip to typing</a>
-		<main id="app" tabindex="-1" class="stage" data-mode={mode}>
+		<main id="app" tabindex="-1" class="stage" data-mode={mode} data-daily={daily ? "" : undefined}>
 			<h1 class="sr-only">{heading}</h1>
 			<SiteHeader client:only="react" mode={mode} />
 			<div class="theme-layer" aria-hidden="true"></div>

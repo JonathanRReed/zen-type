@@ -1,0 +1,71 @@
+// Version 1 starts on 2026-12-10. The launch pool was shuffled with seed
+// 20261210, then interleaved by length with no adjacent repeat authors.
+// The cycle starts with Lao Tzu on launch day. Keep these IDs in this order when the quote pool changes. The schedule
+// wraps after its last entry. A new schedule needs a new start date.
+export const DAILY_ORDER = `
+lao-tzu-08 michel-de-montaigne-09 epictetus-15 walt-whitman-02 michel-de-montaigne-07
+epictetus-10 the-buddha-14 kabir-09 lao-tzu-07 confucius-19
+inazo-nitobe-07 ralph-waldo-emerson-21 michel-de-montaigne-11 ralph-waldo-emerson-22 kakuzo-okakura-07
+ralph-waldo-emerson-28 confucius-10 arthur-schopenhauer-01 tibetan-proverb-01 henry-david-thoreau-03
+confucius-04 henry-david-thoreau-07 inazo-nitobe-09 confucius-05 socrates-02
+henry-david-thoreau-28 ralph-waldo-emerson-12 epictetus-29 confucius-08 plato-01
+inazo-nitobe-02 kabir-07 ralph-waldo-emerson-24 zen-proverb-02 blaise-pascal-08
+confucius-20 epictetus-12 lao-tzu-03 kakuzo-okakura-15 epictetus-27
+kabir-11 ralph-waldo-emerson-31 kakuzo-okakura-21 confucius-11 ralph-waldo-emerson-09
+blaise-pascal-06 henry-david-thoreau-25 epictetus-02 lao-tzu-10 ralph-waldo-emerson-13
+confucius-17 kabir-05 michel-de-montaigne-05 epictetus-38 the-buddha-06
+confucius-06 boethius-03 kakuzo-okakura-16 confucius-01 marcus-aurelius-13
+boethius-08 henry-david-thoreau-09 kakuzo-okakura-01 kabir-16 epictetus-05
+arabic-proverb-01 michel-de-montaigne-06 blaise-pascal-09 michel-de-montaigne-03 boethius-07
+michel-de-montaigne-12 the-buddha-12 epictetus-49 kakuzo-okakura-20 blaise-pascal-13
+epictetus-47 boethius-10 seneca-02 ralph-waldo-emerson-33 henry-david-thoreau-06
+marcus-aurelius-03 epictetus-40 marcus-aurelius-01 the-buddha-19 kakuzo-okakura-03
+henry-david-thoreau-05 ralph-waldo-emerson-25 boethius-04 epictetus-34 blaise-pascal-04
+zen-proverb-01 henry-david-thoreau-18 marcus-aurelius-16 the-buddha-04 epictetus-18
+lao-tzu-12 boethius-11 henry-david-thoreau-01 kabir-06 socrates-03
+emily-dickinson-01 henry-david-thoreau-21 kabir-01 epictetus-13 inazo-nitobe-08
+kakuzo-okakura-05 lao-tzu-04 kakuzo-okakura-12 socrates-01 henry-david-thoreau-24
+ralph-waldo-emerson-18 epictetus-01 henry-david-thoreau-29 ralph-waldo-emerson-19 epictetus-25
+michel-de-montaigne-13 henry-david-thoreau-17 michel-de-montaigne-04 kakuzo-okakura-02 ralph-waldo-emerson-32
+confucius-18 epictetus-17 the-buddha-09 epictetus-37 kakuzo-okakura-18
+kabir-02 epictetus-16 heraclitus-01 epictetus-11 seneca-01
+henry-david-thoreau-30 lao-tzu-15 epictetus-50 zhuangzi-01 blaise-pascal-12
+marcus-aurelius-11 ralph-waldo-emerson-29 confucius-16 epictetus-28 boethius-09
+ralph-waldo-emerson-08 blaise-pascal-01 michel-de-montaigne-02 marcus-aurelius-06 kabir-10
+epictetus-24 kakuzo-okakura-19 epictetus-19 blaise-pascal-14 henry-david-thoreau-31
+epictetus-45 henry-david-thoreau-08 epictetus-03 kakuzo-okakura-04 henry-david-thoreau-33
+lao-tzu-13 epictetus-36 confucius-12 michel-de-montaigne-08 blaise-pascal-02
+the-buddha-16 lao-tzu-20 blaise-pascal-03 lao-tzu-01 epictetus-14
+michel-de-montaigne-18 confucius-14 epictetus-04 japanese-proverb-02 lao-tzu-09
+boethius-06 inazo-nitobe-03 marcus-aurelius-07 lao-tzu-06 henry-david-thoreau-32
+marcus-aurelius-08 epictetus-09 henry-david-thoreau-04 zen-proverb-06 the-buddha-03
+ralph-waldo-emerson-14 epictetus-08 the-buddha-07 boethius-01 henry-david-thoreau-10
+kakuzo-okakura-08 marcus-aurelius-19 henry-david-thoreau-11 boethius-02 marcus-aurelius-02
+the-buddha-11 ralph-waldo-emerson-20 the-buddha-05 blaise-pascal-15 ralph-waldo-emerson-11
+boethius-05 epictetus-23 ralph-waldo-emerson-01 epictetus-39 marcus-aurelius-12
+lao-tzu-18 epictetus-30 walt-whitman-01 henry-david-thoreau-02 blaise-pascal-11
+zen-proverb-03 lao-tzu-19 epictetus-44 kabir-04 ralph-waldo-emerson-27
+kabir-14 the-buddha-15 marcus-aurelius-05 the-buddha-08 walt-whitman-06
+epictetus-46 ralph-waldo-emerson-26 walt-whitman-05 confucius-07 the-buddha-20
+henry-david-thoreau-14 confucius-15 ralph-waldo-emerson-04 japanese-proverb-01 ralph-waldo-emerson-16
+michel-de-montaigne-16 epictetus-32 zen-proverb-05 the-buddha-02 marcus-aurelius-15
+ralph-waldo-emerson-06 epictetus-26 inazo-nitobe-05 kakuzo-okakura-14 michel-de-montaigne-15
+marcus-aurelius-14 seneca-03 ralph-waldo-emerson-05 zen-proverb-04 inazo-nitobe-04
+lao-tzu-17 henry-david-thoreau-12 heraclitus-02 epictetus-42 henry-david-thoreau-23
+inazo-nitobe-01 heraclitus-03 henry-david-thoreau-26 lao-tzu-16 marcus-aurelius-10
+the-buddha-13 epictetus-06 lao-tzu-05 blaise-pascal-07 epictetus-35
+henry-david-thoreau-34 chinese-proverb-01 henry-david-thoreau-19 kabir-03 the-buddha-17
+epictetus-41 kakuzo-okakura-06 henry-david-thoreau-13 kabir-12 henry-david-thoreau-20
+marcus-aurelius-09 epictetus-07 blaise-pascal-10 ralph-waldo-emerson-30 henry-david-thoreau-35
+marcus-aurelius-18 ralph-waldo-emerson-15 kabir-08 epictetus-43 ralph-waldo-emerson-03
+kakuzo-okakura-11 blaise-pascal-05 epictetus-20 kakuzo-okakura-13 ralph-waldo-emerson-17
+henry-david-thoreau-15 kabir-13 ralph-waldo-emerson-10 epictetus-48 kakuzo-okakura-09
+ralph-waldo-emerson-02 confucius-09 inazo-nitobe-06 ralph-waldo-emerson-35 lao-tzu-11
+ralph-waldo-emerson-36 walt-whitman-04 marcus-aurelius-04 blaise-pascal-16 ralph-waldo-emerson-34
+henry-david-thoreau-27 epictetus-31 ralph-waldo-emerson-23 lao-tzu-14 henry-david-thoreau-16
+confucius-03 michel-de-montaigne-01 confucius-13 michel-de-montaigne-14 the-buddha-10
+epictetus-33 walt-whitman-03 kakuzo-okakura-17 kabir-15 michel-de-montaigne-10
+the-buddha-01 confucius-02 kakuzo-okakura-10 chinese-proverb-02 henry-david-thoreau-22
+lao-tzu-02 michel-de-montaigne-17 ralph-waldo-emerson-07 the-buddha-18 epictetus-21
+marcus-aurelius-17 epictetus-22
+`.trim().split(/\s+/u);
