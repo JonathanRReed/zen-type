@@ -233,17 +233,10 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
 
   useEffect(() => {
     readPalette();
-    // The theme class lands a moment after the event; read once it has.
-    let timer: number | null = null;
-    const onTheme = () => {
-      if (timer !== null) window.clearTimeout(timer);
-      timer = window.setTimeout(readPalette, 60);
-    };
-    window.addEventListener('themeChanged', onTheme);
+    window.addEventListener('themeChanged', readPalette);
     window.addEventListener('fontChanged', readPalette);
     return () => {
-      if (timer !== null) window.clearTimeout(timer);
-      window.removeEventListener('themeChanged', onTheme);
+      window.removeEventListener('themeChanged', readPalette);
       window.removeEventListener('fontChanged', readPalette);
     };
   }, [readPalette]);
@@ -649,6 +642,8 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
 
   const ensureAnimating = useCallback(() => {
     if (frameRef.current === null && !document.hidden) {
+      // Time spent idle is not a slow frame.
+      frameTimesRef.current.length = 0;
       lastFrameMsRef.current = 0;
       frameRef.current = requestAnimationFrame((t) => animateRef.current?.(t));
     }
@@ -1149,7 +1144,9 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     /* eslint-enable react-hooks/immutability */
 
     // Breathing ring: a slow 4s in, 4s out.
-    if (s.breath && !reduced && !perf) {
+    // A slow frame can drop the blur, but only a preference hides the ring.
+    const breathing = s.breath && !reduced && !s.performanceMode;
+    if (breathing) {
       const period = 8000;
       const t = (nowMs % period) / period;
       const phase = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 - Math.PI / 2);
@@ -1159,7 +1156,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
       ctx.strokeStyle = palette.accent2;
       ctx.lineWidth = 1.5;
       ctx.shadowColor = palette.accent2;
-      ctx.shadowBlur = 18;
+      ctx.shadowBlur = perf ? 0 : 18;
       ctx.beginPath();
       ctx.arc(width / 2, height * 0.42, radius, 0, Math.PI * 2);
       ctx.stroke();
@@ -1187,7 +1184,7 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
     }
 
     // Idle: nothing to draw and nothing pending, so stop asking for frames.
-    const idle = tokensRef.current.length === 0 && burstsRef.current.length === 0 && !s.breath;
+    const idle = tokensRef.current.length === 0 && burstsRef.current.length === 0 && !breathing;
     if (!document.hidden && !idle) {
       frameRef.current = requestAnimationFrame((t) => animateRef.current?.(t));
     } else {
@@ -1198,11 +1195,8 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
   useEffect(() => { animateRef.current = animate; }, [animate]);
 
   useEffect(() => {
-    // Wake the loop whenever there is something new to draw.
+    // Keep the clock running between words.
     const id = window.setInterval(() => {
-      const s = settingsRef.current;
-      if (tokensRef.current.length || burstsRef.current.length || s.breath) ensureAnimating();
-      // Keep the stats bar ticking while the clock runs, even when nothing moves.
       const st = statsRef.current;
       if (st.startedAt && frameRef.current === null) {
         const elapsed = (Date.now() - st.startedAt) / 1000;
@@ -1227,8 +1221,13 @@ const ZenCanvas: React.FC<ZenCanvasProps> = ({ maxTokens = 160 }) => {
   }, [ensureAnimating]);
 
   useEffect(() => {
-    if (inputValue.length) ensureAnimating();
+    if (inputValue.length && burstsRef.current.length) ensureAnimating();
   }, [inputValue, ensureAnimating]);
+
+  useEffect(() => {
+    // A settings change may start the ring or need one last frame to clear it.
+    ensureAnimating();
+  }, [settings.breath, settings.performanceMode, rm, ensureAnimating]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

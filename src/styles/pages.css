@@ -293,8 +293,8 @@
     display: flex;
     flex-direction: column;
     background:
-      radial-gradient(ellipse 80% 45% at 50% -10%, color-mix(in oklab, var(--theme-accent) 13%, transparent), transparent 70%),
-      var(--page-floor);
+      linear-gradient(color-mix(in oklab, var(--page-floor) 76%, transparent), var(--page-floor) 34rem),
+      var(--scene) center 75% / cover no-repeat, var(--page-floor);
     background-attachment: fixed;
   }
 

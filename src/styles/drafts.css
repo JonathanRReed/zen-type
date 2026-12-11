@@ -43,6 +43,8 @@
     min-height: 0;
     padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
     border-right: 1px solid var(--ink-ghost);
+    background: linear-gradient(to top, color-mix(in oklab, var(--page-floor) 78%, transparent), var(--page-floor) 17rem),
+      var(--scene) center bottom / auto 17rem no-repeat;
   }
 
   .drafts-side-head {

@@ -161,12 +161,12 @@
   @media (hover: hover) and (pointer: fine) {
     .theme-option:hover .swatch,
     .theme-swatch:hover .swatch {
-      transform: scale(1.18);
+      transform: scale(1.035);
     }
   }
 
   .theme-option:focus-visible .swatch {
-    transform: scale(1.18);
+    transform: scale(1.035);
   }
 
   .theme-option[data-picked] .theme-option-check {

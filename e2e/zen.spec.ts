@@ -34,6 +34,36 @@ test('the typed words are saved as a draft', async ({ page }) => {
   await expect.poll(async () => (await draftBodies(page)).map(d => d.body)).toEqual(['a quiet line ']);
 });
 
+test('the breathing ring stops drawing under reduced motion and restarts on return', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('zt.settings', JSON.stringify({ breath: true }));
+    const proto = CanvasRenderingContext2D.prototype;
+    const clear = proto.clearRect;
+    proto.clearRect = function (...args) {
+      if (this.canvas.classList.contains('zen-canvas')) {
+        const data = this.canvas.dataset;
+        data.frames = String(Number(data.frames ?? 0) + 1);
+      }
+      clear.apply(this, args);
+    };
+  });
+  await page.clock.install();
+  await open(page, '/zen/');
+  const canvas = page.locator('.zen-canvas');
+  const frames = async () => Number(await canvas.getAttribute('data-frames'));
+  await expect.poll(frames).toBeGreaterThan(2);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'off');
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 60_000);
+  await page.clock.runFor(64);
+  const stopped = await frames();
+  await page.clock.runFor(1200);
+  expect(await frames()).toBe(stopped);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.resume();
+  await expect.poll(frames).toBeGreaterThan(stopped + 2);
+});
+
 test('a committed scene word leaves a brief still tint with reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.clock.install();

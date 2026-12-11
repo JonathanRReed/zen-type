@@ -137,15 +137,15 @@
 
   /* Ink: the one text colour, at five strengths. */
   --ink: var(--rp-text);
-  --ink-soft: color-mix(in oklab, var(--ink) 76%, transparent);
-  --ink-faint: color-mix(in oklab, var(--ink) 56%, transparent);
+  --ink-soft: color-mix(in oklab, var(--ink) 84%, transparent);
+  --ink-faint: color-mix(in oklab, var(--ink) 71%, transparent);
   --ink-line: color-mix(in oklab, var(--ink) 22%, transparent);
   --ink-ghost: color-mix(in oklab, var(--ink) 12%, transparent);
   --ink-wash: color-mix(in oklab, var(--ink) 8%, transparent);
   /* Text on an ink-coloured surface (the primary button, a selected chip). */
   --ink-inverse: #15131d;
 
-  --sheet: color-mix(in oklab, var(--scene-floor) 45%, var(--rp-surface));
+  --sheet: color-mix(in oklab, var(--scene-floor) 45%, color-mix(in oklab, var(--theme-accent) 9%, var(--rp-surface)));
   --sheet-shadow: 0 30px 80px -30px rgb(0 0 0 / 0.75);
   --page-floor: color-mix(in oklab, var(--scene-floor) 55%, var(--rp-base));
 

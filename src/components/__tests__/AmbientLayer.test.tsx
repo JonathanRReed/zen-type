@@ -37,6 +37,9 @@ afterEach(async () => {
   Object.defineProperty(window, 'devicePixelRatio', originals.dpr);
   if (originals.hidden) Object.defineProperty(document, 'hidden', originals.hidden);
   else Reflect.deleteProperty(document, 'hidden');
+  delete document.documentElement.dataset.paused;
+  delete document.documentElement.dataset.below;
+  document.body.style.overflow = '';
   document.body.innerHTML = '';
 });
 
@@ -83,6 +86,40 @@ describe('AmbientLayer startup', () => {
       expect(harness.frames.size).toBe(1);
   });
   }
+
+  it('resumes only when the menu is closed and the typing stage is visible', async () => {
+    const harness = installWebGLHarness();
+    await mountAmbient();
+    const html = document.documentElement;
+    await act(async () => { html.dataset.paused = 'true'; });
+    expect(harness.frames.size).toBe(0);
+    await act(async () => {
+      html.dataset.below = 'on';
+      html.dataset.paused = 'false';
+    });
+    expect(harness.frames.size).toBe(0);
+    await act(async () => {
+      document.body.style.overflow = 'hidden';
+      delete html.dataset.below;
+    });
+    expect(harness.frames.size).toBe(0);
+    await act(async () => { document.body.style.overflow = ''; });
+    expect(harness.frames.size).toBe(1);
+  });
+
+  it('keeps the aspect ratio on large displays and restores phone resolution on resize', async () => {
+    const harness = installWebGLHarness();
+    await mountAmbient();
+    function resize(width: number, height: number) {
+      Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
+      Object.defineProperty(window, 'innerHeight', { value: height, configurable: true });
+      window.dispatchEvent(new Event('resize'));
+    }
+    resize(2880, 1800);
+    expect(harness.draws.at(-1)).toMatchObject({ width: 960, height: 600 });
+    resize(390, 844);
+    expect(harness.draws.at(-1)).toMatchObject({ width: 351, height: 760 });
+  });
 
   it('repaints an actual theme change while reduced motion stays frozen', async () => {
     preferences.reducedMotion = true;

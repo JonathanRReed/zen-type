@@ -176,8 +176,8 @@
 
   .chip[aria-pressed='true'] {
     color: var(--ink-inverse);
-    background: var(--ink);
-    border-color: var(--ink);
+    background: color-mix(in oklab, var(--theme-accent) 75%, var(--ink));
+    border-color: transparent;
   }
 
   .chip:disabled {
@@ -542,8 +542,10 @@
   }
 
   .theme-swatch .swatch {
-    width: 1.75rem;
-    height: 1.75rem;
+    width: 100%;
+    height: clamp(2rem, 7vw, 3.2rem);
+    border-radius: 0.35rem;
+    box-shadow: 0 0 0 1px var(--ink-ghost);
   }
 
   .theme-swatch[aria-pressed='true'] {

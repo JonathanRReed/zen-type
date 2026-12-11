@@ -452,10 +452,9 @@ function paintSceneGround(ctx: CanvasRenderingContext2D, scene: { still: HTMLCan
   ctx.drawImage(patch, left, top, size, size);
 }
 
-/** The theme on the page now, from the class on the root that the card's colours come from. Null mid-change. */
+/** The theme on the page now, from the class on the root that the card's colours come from. */
 function appliedTheme(): string | null {
   const root = document.documentElement;
-  if (root.hasAttribute('data-transition-theme')) return null;
   return THEME_NAMES.find(name => root.classList.contains(`theme-${name.toLowerCase()}`)) ?? null;
 }
 

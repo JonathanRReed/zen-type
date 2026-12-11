@@ -39,6 +39,7 @@
     "fuse.js": "^7.5.0"
   },
   "overrides": {
+    "css-what": "8.1.0",
     "minimatch": "11.0.10",
     "cross-spawn": "7.1.1"
   },

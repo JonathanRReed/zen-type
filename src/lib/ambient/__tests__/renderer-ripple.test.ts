@@ -42,6 +42,19 @@ describe('AmbientRenderer ripples', () => {
     expect(harness.draws.at(-1)?.ripples).toEqual([3, 4, 5, 6]);
   });
 
+  it('clears live ripples and typing energy when motion is disabled', () => {
+    const { harness, instance, frame } = setup(true);
+    instance.ripple(0.5, 0.5);
+    instance.bumpEnergy();
+    frame(30);
+    expect(harness.draws.at(-1)?.energy).toBeGreaterThan(0);
+    instance.setOptions({ motion: false });
+    instance.bumpEnergy();
+    instance.setOptions({ motion: true });
+    frame(30);
+    expect(harness.draws.at(-1)).toMatchObject({ energy: 0, ripples: [0, 0, 0, 0] });
+  });
+
   it('ignores ripples while the scene is still', () => {
     const { harness, instance, frame } = setup(false);
     instance.ripple(0.5, 0.5);

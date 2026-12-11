@@ -80,6 +80,22 @@ test('backup downloads a file that restores', async ({ page }) => {
   expect(await localJSON<unknown[]>(page, 'zt.history')).toHaveLength(1);
 });
 
+test('theme previews load and the arrow keys follow the two-column gallery', async ({ page }) => {
+  await open(page, '/quote/');
+  const toggle = page.getByRole('button', { name: /theme, toggle theme/ });
+  await toggle.click();
+  const menu = page.getByRole('menu', { name: 'Color themes' });
+  const previews = menu.locator('img');
+  await expect(previews).toHaveCount(10);
+  await previews.evaluateAll(images => Promise.all(images.map(image => image.decode())));
+  for (const [key, name] of [['ArrowRight', 'Cosmic'], ['ArrowDown', 'Ocean'], ['ArrowLeft', 'Aurora'], ['ArrowUp', 'Void']] as const) {
+    await page.keyboard.press(key);
+    await expect(menu.getByRole('button', { name })).toBeFocused();
+  }
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
+});
+
 test('theme choice persists and repaints the ambient scene', async ({ page }) => {
   await open(page, '/zen/');
   await page.getByRole('button', { name: /theme, toggle theme/ }).click();

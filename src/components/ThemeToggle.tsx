@@ -4,74 +4,26 @@ import { useMotionPreference } from '../hooks/useMotionPreference';
 import { IconCheck } from './icons';
 import { motionAllowed } from '../utils/motion';
 
-type ViewTransitionStart = (cb: () => void) => { finished: Promise<void>; ready: Promise<void>; updateCallbackDone: Promise<void> };
-
-/** Picker order, and the two colours each scene is known by. */
-export const THEMES: ReadonlyArray<{ name: ThemeName; note: string; swatch: [string, string] }> = [
-  { name: 'Void', note: 'Indigo night', swatch: ['#1c1838', '#c4a7e7'] },
-  { name: 'Cosmic', note: 'Deep-field nebula', swatch: ['#1c1140', '#e07ba8'] },
-  { name: 'Aurora', note: 'Polar curtains', swatch: ['#0a1628', '#9ccfd8'] },
-  { name: 'Ocean', note: 'Light through water', swatch: ['#0f4058', '#8fc8d1'] },
-  { name: 'Glacier', note: 'Ice in daylight', swatch: ['#1f4a5c', '#cfeef3'] },
-  { name: 'Forest', note: 'Canopy at dusk', swatch: ['#0b2119', '#3fb388'] },
-  { name: 'Ember', note: 'Low fire', swatch: ['#3d1810', '#f6c177'] },
-  { name: 'Sakura', note: 'Petals at dusk', swatch: ['#2a1b30', '#ea9a97'] },
-  { name: 'Washi', note: 'Ink on paper', swatch: ['#efe9dc', '#2b2a33'] },
-  { name: 'Clay', note: 'Afternoon in the studio', swatch: ['#f2eee5', '#c4643f'] },
-];
-
 const themeClass = (theme: ThemeName) => `theme-${theme.toLowerCase()}`;
 
-const applyThemeClass = (theme: ThemeName) => {
+// Change the ink immediately. Only the illustration fades in, so a theme
+// switch never puts a snapshot over the caret or the next character.
+function applyTheme(theme: ThemeName) {
   const root = document.documentElement;
+  if (root.classList.contains(themeClass(theme))) return;
   root.classList.remove(...THEME_NAMES.map(themeClass));
   root.classList.add(themeClass(theme));
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLORS[theme]);
-};
-
-// The theme a running view transition is about to apply. A pick reaches
-// applyTheme twice (directly, then through settingsChanged) before the class
-// lands, and a second transition for the same theme would skip the first.
-let pendingTheme: ThemeName | null = null;
-/** The transition that set pendingTheme; only its own end may clear it. */
-let pendingTransition: object | null = null;
-
-const applyTheme = (theme: ThemeName) => {
-  const root = document.documentElement;
-  // Already applied (the pre-paint bootstrap in SEO.astro does this on load):
-  // nothing to animate, and a view transition here would snapshot the page
-  // before the scene has painted.
-  if (pendingTheme === theme) return;
-  if (pendingTheme === null && root.classList.contains(themeClass(theme))) return;
-
-  const doc = document as Document & { startViewTransition?: ViewTransitionStart };
-  if (doc.startViewTransition && motionAllowed()) {
-    root.setAttribute('data-transition-theme', themeClass(theme));
-    pendingTheme = theme;
-    const transition = doc.startViewTransition(() => applyThemeClass(theme));
-    pendingTransition = transition;
-    // A quick second pick skips this transition, and a skipped transition
-    // rejects all three of its promises. The theme still applies; only the
-    // crossfade is dropped, so none of them is an error.
-    const ignore = () => { /* superseded by a newer transition */ };
-    transition.ready.catch(ignore);
-    transition.updateCallbackDone.catch(ignore);
-    transition.finished
-      .catch(ignore)
-      .finally(() => {
-        // A quick A, B, A pick ends the first A after the second has begun.
-        if (pendingTransition !== transition) return;
-        pendingTransition = null;
-        pendingTheme = null;
-        root.removeAttribute('data-transition-theme');
-      });
-  } else {
-    applyThemeClass(theme);
+  if (motionAllowed() && !root.classList.contains('perf-mode')) {
+    document.querySelector('.theme-layer')?.animate?.(
+      [{ opacity: 0.25 }, { opacity: 1 }],
+      { pseudoElement: '::before', duration: 300, easing: 'ease-out' },
+    );
   }
-};
+}
 
 /** How long the menu stays after a pointer pick, so the check can be seen to land. */
-const PICK_LINGER_MS = 280;
+const PICK_LINGER_MS = 150;
 
 const ThemeToggle: React.FC = () => {
   const [theme, setTheme] = useState<ThemeName>(() => {
@@ -81,13 +33,12 @@ const ThemeToggle: React.FC = () => {
   // The theme just picked with a pointer, while its check settles in.
   const [picked, setPicked] = useState<ThemeName | null>(null);
   const lingerRef = useRef<number | undefined>(undefined);
-  const swatchRef = useRef<HTMLElement>(null);
+  const swatchRef = useRef<HTMLImageElement>(null);
   const spunFor = useRef(theme);
   useMotionPreference({ syncAttribute: true });
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   // True while this tab's own pick is being written to the settings store.
   const pickingHere = useRef(false);
-  const current = THEMES.find(t => t.name === theme) ?? THEMES[0]!;
   // A menu lingering after a pick is only a picture: closed to keys, pointers
   // and assistive tech, so the next letter typed reaches the passage.
   const live = isOpen && picked === null;
@@ -111,12 +62,12 @@ const ThemeToggle: React.FC = () => {
         focusToggle();
         return;
       }
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const step = { ArrowDown: 2, ArrowUp: -2, ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
       const items = Array.from(wrapperRef.current?.querySelectorAll<HTMLButtonElement>('.theme-option') ?? []);
       if (!items.length) return;
       e.preventDefault();
       const index = items.indexOf(document.activeElement as HTMLButtonElement);
-      const step = e.key === 'ArrowDown' ? 1 : -1;
       items[(index + step + items.length) % items.length]?.focus();
     };
     window.addEventListener('mousedown', onPointerDown);
@@ -156,14 +107,14 @@ const ThemeToggle: React.FC = () => {
     };
   }, []);
 
-  // A new theme turns the header swatch half way round into place.
+  // Keep the landscape upright while the new swatch settles.
   useEffect(() => {
     if (spunFor.current === theme) return;
     spunFor.current = theme;
     if (!motionAllowed()) return;
     swatchRef.current?.animate?.(
-      [{ transform: 'rotate(-180deg)' }, { transform: 'rotate(0deg)' }],
-      { duration: 380, easing: 'cubic-bezier(0.34, 1.3, 0.64, 1)' },
+      [{ transform: 'scale(0.78)' }, { transform: 'scale(1)' }],
+      { duration: 230, easing: 'cubic-bezier(0.34, 1.3, 0.64, 1)' },
     );
   }, [theme]);
 
@@ -208,25 +159,24 @@ const ThemeToggle: React.FC = () => {
         title={`Theme: ${theme}`}
         onClick={() => setMenu(!live)}
       >
-        <i ref={swatchRef} className="swatch" style={{ '--swatch-a': current.swatch[0], '--swatch-b': current.swatch[1] } as React.CSSProperties} />
+        <img ref={swatchRef} className="swatch" src={`/scenes/${theme.toLowerCase()}-small.webp`} alt="" />
       </button>
 
       {isOpen && (
         <div className="theme-menu sheet" role={live ? 'menu' : undefined} aria-label="Color themes" inert={!live}>
-          {THEMES.map(t => (
+          {THEME_NAMES.map(name => (
             <button
-              key={t.name}
+              key={name}
               type="button"
               className="theme-option"
-              aria-label={t.name}
-              aria-pressed={theme === t.name}
-              data-picked={picked === t.name || undefined}
-              onClick={(e) => choose(t.name, e.detail > 0)}
+              aria-label={name}
+              aria-pressed={theme === name}
+              data-picked={picked === name || undefined}
+              onClick={(e) => choose(name, e.detail > 0)}
             >
-              <i className="swatch" style={{ '--swatch-a': t.swatch[0], '--swatch-b': t.swatch[1] } as React.CSSProperties} />
-              <span className="theme-option-name">{t.name}</span>
-              <span className="theme-option-note">{t.note}</span>
-              {theme === t.name && <IconCheck className="theme-option-check" />}
+              <img className="swatch" src={`/scenes/${name.toLowerCase()}-small.webp`} alt="" />
+              <span className="theme-option-name">{name}</span>
+              {theme === name && <IconCheck className="theme-option-check" />}
             </button>
           ))}
         </div>

@@ -542,6 +542,11 @@ void main() {
       // A blot that spreads into the fibres and gathers at its edge as it dries.
       bool inkEcho = effect == 3.0;
       float reach = 0.035 + (inkEcho ? 0.085 : 0.075) * (1.0 - exp(-age * 2.6)) * min(r.w, 1.6);
+      // Outside the blot only the faint ring can contribute.
+      if (dist > reach + 0.06) {
+        ink += r.w * ring * 0.08 * (inkEcho ? echoFade : exp(-age * 1.5));
+        continue;
+      }
       float edge = dist + (vnoise(d * 40.0 + seed * 17.0) - 0.5) * (inkEcho ? 0.04 : 0.028);
       float blot = 1.0 - smoothstep(reach * 0.45, reach, edge);
       float tide = (edge - reach * 0.9) / 0.009;
@@ -566,7 +571,7 @@ void main() {
       float top = age * 0.5;
       float pillar = exp(-d.x * d.x / (w * w)) * smoothstep(-0.01, 0.02, d.y) * (1.0 - smoothstep(top - 0.06, top, d.y));
       glow += mix(uAccent2, uAccent, clamp(d.y * 3.0, 0.0, 1.0)) * r.w * pillar * fade * 0.28;
-    } else if (uTheme >= 5 && uTheme <= 7 && dist < 0.6) {
+    } else if (uTheme >= 5 && uTheme <= 7 && dist < (uTheme == 6 ? 0.6 : 0.23)) {
       // Seven motes thrown from the origin: sparks rise and fall, petals
       // drift down turning, fireflies wander up and blink.
       float motes = 0.0;

@@ -10,6 +10,8 @@
     position: absolute;
     inset: 0;
     z-index: 10;
+    background: radial-gradient(ellipse max(31rem, 48vw) 16rem at 50% calc(100% - var(--zen-line-bottom) - 3rem),
+      color-mix(in oklab, var(--scene-floor) 91%, transparent) 12%, transparent);
     overflow: hidden;
   }
 
@@ -42,7 +44,7 @@
   }
 
   .zen-line::placeholder {
-    color: var(--ink-faint);
+    color: var(--ink-soft);
     opacity: 1;
   }
 

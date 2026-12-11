@@ -4,6 +4,7 @@ import {
   resetAllData,
   STORAGE_KEYS,
   getStoragePersistenceErrorEvent,
+  THEME_NAMES,
   FONT_OPTIONS,
   FONT_LABELS,
   DEFAULT_STATS_BAR_METRICS,
@@ -20,7 +21,6 @@ import { downloadBackup, restoreFromFile, clearAllLocalData, LOCAL_UNDO_MS } fro
 import { useSettings } from '../hooks/useSettings';
 import { audio } from '../utils/audio';
 import type { SwitchSoundProfile, AmbientSoundscape } from '../utils/storage';
-import { THEMES } from './ThemeToggle';
 import { IconBack } from './icons';
 
 interface SettingsPanelProps {
@@ -230,17 +230,16 @@ const LookTab: React.FC<TabProps & { mode: 'zen' | 'quote'; patch: PatchSettings
           <span className="setting-label" id="settings-theme-label">Theme</span>
           <span className="setting-value">{settings.theme}</span>
           <div className="theme-swatches" role="group" aria-labelledby="settings-theme-label">
-            {THEMES.map(t => (
+            {THEME_NAMES.map(name => (
               <button
-                key={t.name}
+                key={name}
                 type="button"
                 className="theme-swatch"
-                aria-pressed={settings.theme === t.name}
-                title={t.note}
-                onClick={() => set('theme', t.name)}
+                aria-pressed={settings.theme === name}
+                onClick={() => set('theme', name)}
               >
-                <i className="swatch" style={{ '--swatch-a': t.swatch[0], '--swatch-b': t.swatch[1] } as React.CSSProperties} />
-                {t.name}
+                <img className="swatch" src={`/scenes/${name.toLowerCase()}-small.webp`} alt="" />
+                {name}
               </button>
             ))}
           </div>

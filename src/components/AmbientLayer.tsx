@@ -47,6 +47,10 @@ function readPalette(theme: ThemeName): AmbientPalette {
 // itself on a GPU that cannot keep up.
 const sceneBudget = () => ({ fps: 60, scale: window.innerWidth < 720 ? 0.45 : 0.5 });
 
+// Modal sheets and the draft editor lock scrolling while they cover the stage.
+const sceneCovered = () => document.hidden || document.body.style.overflow === 'hidden'
+  || document.documentElement.matches('[data-below="on"], [data-paused="true"]');
+
 /** How the scene answers each moment (see src/utils/feel.ts). */
 function answer(renderer: AmbientRenderer, { kind, x, y, echo }: FeelDetail, theme: ThemeName): void {
   switch (kind) {
@@ -121,9 +125,12 @@ const AmbientLayer: React.FC = () => {
     // Configure the first frame before starting; readiness only controls its fade-in.
     renderer.setOptions({ motion, ...sceneBudget() });
     renderer.resize();
-    renderer.start();
+    if (!sceneCovered()) renderer.start();
 
-    const onResize = () => renderer.resize();
+    const onResize = () => {
+      renderer.setOptions(sceneBudget());
+      renderer.resize();
+    };
     const onMove = (e: PointerEvent) => {
       renderer.setCursor(e.clientX / window.innerWidth, 1 - e.clientY / window.innerHeight);
     };
@@ -132,8 +139,12 @@ const AmbientLayer: React.FC = () => {
       if (target?.hasAttribute?.('data-typing-surface') && !e.metaKey && !e.ctrlKey) renderer.bumpEnergy(0.25);
     };
     const onVisibility = () => {
-      if (document.hidden) renderer.stop(); else renderer.start();
+      if (sceneCovered()) renderer.stop();
+      else renderer.start();
     };
+    const coverage = new MutationObserver(onVisibility);
+    coverage.observe(document.documentElement, { attributeFilter: ['data-below', 'data-paused'] });
+    coverage.observe(document.body, { attributeFilter: ['style'] });
     const offFeel = onFeel((detail) => onSceneFeel(renderer, detail));
     const onPress = (e: PointerEvent) => {
       if (e.button !== 0 || !isOpenScene(e.target)) return;
@@ -150,6 +161,7 @@ const AmbientLayer: React.FC = () => {
       window.removeEventListener('keydown', onKey, { capture: true });
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pointerdown', onPress);
+      coverage.disconnect();
       offFeel();
       renderer.dispose();
       rendererRef.current = null;
@@ -176,21 +188,15 @@ const AmbientLayer: React.FC = () => {
     };
   }, []);
 
-  // Theme changes flip the <html> class inside a view transition; wait a beat
-  // so the accent variables have their new values before we read them.
   useEffect(() => {
-    const renderer = rendererRef.current;
-    if (!renderer) return;
-    const apply = () => renderer.setTheme(THEME_INDEX[theme], readPalette(theme));
-    apply();
-    const timer = window.setTimeout(apply, 120);
-    return () => window.clearTimeout(timer);
+    rendererRef.current?.setTheme(THEME_INDEX[theme], readPalette(theme));
   }, [theme]);
 
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer) return;
     renderer.setOptions({ motion, ...sceneBudget() });
+    if (sceneCovered()) renderer.stop();
   }, [motion]);
 
   return (

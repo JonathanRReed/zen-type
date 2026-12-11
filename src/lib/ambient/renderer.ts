@@ -226,6 +226,10 @@ export class AmbientRenderer implements SceneStill {
       if (resized) this.resizeBuffer();
       return;
     }
+    if (!this.options.motion) {
+      this.ripples.length = 0;
+      this.energy = this.energyTarget = 0;
+    }
     if (resized) this.resizePending = true;
     if (this.options.motion) {
       if (resized) this.draw((performance.now() - this.startAt) / 1000, 0);
@@ -254,6 +258,7 @@ export class AmbientRenderer implements SceneStill {
   bumpEnergy(amount = 0.35): void {
     // Raise what the scene eases toward, not the scene itself: a keystroke
     // that stepped the brightness would flicker at typing speed.
+    if (!this.options.motion) return;
     this.energyTarget = Math.min(1, this.energyTarget + amount);
   }
 
@@ -289,8 +294,11 @@ export class AmbientRenderer implements SceneStill {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const cssW = this.canvas.clientWidth || window.innerWidth;
     const cssH = this.canvas.clientHeight || window.innerHeight;
-    const scale = this.options.scale * dpr * (QUALITY_SCALE[this.quality] ?? 1);
-    const width = Math.max(64, Math.min(1400, Math.round(cssW * scale)));
+    // Only light and particles need redrawing. The illustration stays at
+    // native resolution. Scale both axes together so ripples stay round.
+    const fit = Math.min(this.options.scale * dpr, 1400 / Math.max(cssW, cssH), Math.sqrt(576_000 / (cssW * cssH)));
+    const scale = fit * (QUALITY_SCALE[this.quality] ?? 1);
+    const width = Math.max(64, Math.round(cssW * scale));
     const height = Math.max(64, Math.round(cssH * scale));
     return [width, height];
   }
