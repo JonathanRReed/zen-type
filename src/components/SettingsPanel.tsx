@@ -15,6 +15,7 @@ import {
   type QuoteLength,
   type StatsBarMetricKey,
 } from '../utils/storage';
+import { scenePreview } from '../utils/scenePreview';
 import { QUOTE_TAGS } from '../utils/quotes';
 import { exportDrafts } from '../lib/draftStore';
 import { downloadBackup, restoreFromFile, clearAllLocalData, LOCAL_UNDO_MS } from '../utils/backup';
@@ -238,7 +239,7 @@ const LookTab: React.FC<TabProps & { mode: 'zen' | 'quote'; patch: PatchSettings
                 aria-pressed={settings.theme === name}
                 onClick={() => set('theme', name)}
               >
-                <img className="swatch" src={`/scenes/${name.toLowerCase()}-small.webp`} alt="" />
+                <img className="swatch" src={scenePreview(name)} alt="" />
                 {name}
               </button>
             ))}

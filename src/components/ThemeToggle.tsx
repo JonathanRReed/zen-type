@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getSettings, subscribeSettings, updateSettings, THEME_NAMES, THEME_COLORS, type Settings, type ThemeName } from '../utils/storage';
+import { scenePreview } from '../utils/scenePreview';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { IconCheck } from './icons';
 import { motionAllowed } from '../utils/motion';
@@ -159,7 +160,7 @@ const ThemeToggle: React.FC = () => {
         title={`Theme: ${theme}`}
         onClick={() => setMenu(!live)}
       >
-        <img ref={swatchRef} className="swatch" src={`/scenes/${theme.toLowerCase()}-small.webp`} alt="" />
+        <img ref={swatchRef} className="swatch" src={scenePreview(theme)} alt="" />
       </button>
 
       {isOpen && (
@@ -174,7 +175,7 @@ const ThemeToggle: React.FC = () => {
               data-picked={picked === name || undefined}
               onClick={(e) => choose(name, e.detail > 0)}
             >
-              <img className="swatch" src={`/scenes/${name.toLowerCase()}-small.webp`} alt="" />
+              <img className="swatch" src={scenePreview(name)} alt="" />
               <span className="theme-option-name">{name}</span>
               {theme === name && <IconCheck className="theme-option-check" />}
             </button>

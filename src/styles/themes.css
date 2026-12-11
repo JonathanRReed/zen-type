@@ -72,9 +72,9 @@ html[data-motion='off'] .ambient-layer {
 
 /* Forest: twilight canopy */
 html.theme-forest {
-  --scene: url('/scenes/forest.webp');
-  --thumbnail: url('/scenes/forest-small.webp');
-  --portrait: url('/scenes/forest-tall.webp');
+  --scene: url('../assets/scenes/forest.webp?no-inline');
+  --thumbnail: url('../assets/scenes/forest-small.webp?no-inline');
+  --portrait: url('../assets/scenes/forest-tall.webp?no-inline');
   --scene-floor: #02060a;
   --forest-0: #02060a;
   --forest-1: #061410;
@@ -101,9 +101,9 @@ html.theme-forest .theme-layer {
 
 /* Ocean: abyssal caustic */
 html.theme-ocean {
-  --scene: url('/scenes/ocean.webp');
-  --thumbnail: url('/scenes/ocean-small.webp');
-  --portrait: url('/scenes/ocean-tall.webp');
+  --scene: url('../assets/scenes/ocean.webp?no-inline');
+  --thumbnail: url('../assets/scenes/ocean-small.webp?no-inline');
+  --portrait: url('../assets/scenes/ocean-tall.webp?no-inline');
   --scene-floor: #020812;
   --ocean-0: #020812;
   --ocean-1: #061624;
@@ -130,9 +130,9 @@ html.theme-ocean .theme-layer {
 
 /* Cosmic: deep-field nebula */
 html.theme-cosmic {
-  --scene: url('/scenes/cosmic.webp');
-  --thumbnail: url('/scenes/cosmic-small.webp');
-  --portrait: url('/scenes/cosmic-tall.webp');
+  --scene: url('../assets/scenes/cosmic.webp?no-inline');
+  --thumbnail: url('../assets/scenes/cosmic-small.webp?no-inline');
+  --portrait: url('../assets/scenes/cosmic-tall.webp?no-inline');
   --scene-floor: #020106;
   --cosmic-0: #020106;
   --cosmic-1: #070414;
@@ -157,9 +157,9 @@ html.theme-cosmic .theme-layer {
 
 /* Void: OLED indigo with an aurora ribbon */
 html.theme-void {
-  --scene: url('/scenes/void.webp');
-  --thumbnail: url('/scenes/void-small.webp');
-  --portrait: url('/scenes/void-tall.webp');
+  --scene: url('../assets/scenes/void.webp?no-inline');
+  --thumbnail: url('../assets/scenes/void-small.webp?no-inline');
+  --portrait: url('../assets/scenes/void-tall.webp?no-inline');
   --scene-floor: #05040a;
   --void-0: #05040a;
   --void-1: #0b0916;
@@ -180,9 +180,9 @@ html.theme-void .theme-layer {
 
 /* Ember: warm hearth */
 html.theme-ember {
-  --scene: url('/scenes/ember.webp');
-  --thumbnail: url('/scenes/ember-small.webp');
-  --portrait: url('/scenes/ember-tall.webp');
+  --scene: url('../assets/scenes/ember.webp?no-inline');
+  --thumbnail: url('../assets/scenes/ember-small.webp?no-inline');
+  --portrait: url('../assets/scenes/ember-tall.webp?no-inline');
   --scene-floor: #080402;
   --ember-0: #080402;
   --ember-1: #160a06;
@@ -203,9 +203,9 @@ html.theme-ember .theme-layer {
 
 /* Sakura: soft dusk pink */
 html.theme-sakura {
-  --scene: url('/scenes/sakura.webp');
-  --thumbnail: url('/scenes/sakura-small.webp');
-  --portrait: url('/scenes/sakura-tall.webp');
+  --scene: url('../assets/scenes/sakura.webp?no-inline');
+  --thumbnail: url('../assets/scenes/sakura-small.webp?no-inline');
+  --portrait: url('../assets/scenes/sakura-tall.webp?no-inline');
   --scene-floor: #120b16;
   --sak-0: #120b16;
   --sak-1: #1d1322;
@@ -226,9 +226,9 @@ html.theme-sakura .theme-layer {
 
 /* Aurora: polar night */
 html.theme-aurora {
-  --scene: url('/scenes/aurora.webp');
-  --thumbnail: url('/scenes/aurora-small.webp');
-  --portrait: url('/scenes/aurora-tall.webp');
+  --scene: url('../assets/scenes/aurora.webp?no-inline');
+  --thumbnail: url('../assets/scenes/aurora-small.webp?no-inline');
+  --portrait: url('../assets/scenes/aurora-tall.webp?no-inline');
   --scene-floor: #01030a;
   --aur-0: #01030a;
   --aur-1: #050b18;
@@ -248,9 +248,9 @@ html.theme-aurora .theme-layer {
 
 /* Glacier: icy daylight, the brightest theme */
 html.theme-glacier {
-  --scene: url('/scenes/glacier.webp');
-  --thumbnail: url('/scenes/glacier-small.webp');
-  --portrait: url('/scenes/glacier-tall.webp');
+  --scene: url('../assets/scenes/glacier.webp?no-inline');
+  --thumbnail: url('../assets/scenes/glacier-small.webp?no-inline');
+  --portrait: url('../assets/scenes/glacier-tall.webp?no-inline');
   --scene-floor: #08141e;
   --gla-0: #08141e;
   --gla-1: #0e2230;
@@ -274,9 +274,9 @@ html.theme-glacier .theme-layer {
    well as the accents: paper for the surfaces, sumi for the ink, indigo for
    the caret, and vermilion only for the sun. */
 html.theme-washi {
-  --scene: url('/scenes/washi.webp');
-  --thumbnail: url('/scenes/washi-small.webp');
-  --portrait: url('/scenes/washi-tall.webp');
+  --scene: url('../assets/scenes/washi.webp?no-inline');
+  --thumbnail: url('../assets/scenes/washi-small.webp?no-inline');
+  --portrait: url('../assets/scenes/washi-tall.webp?no-inline');
   color-scheme: light;
   --scene-floor: #e9e2d2;
   --rp-base: #efe9dc;
@@ -311,9 +311,9 @@ html.theme-washi .theme-layer {
 
 /* Clay: ivory paper lit by an afternoon window. */
 html.theme-clay {
-  --scene: url('/scenes/clay.webp');
-  --thumbnail: url('/scenes/clay-small.webp');
-  --portrait: url('/scenes/clay-tall.webp');
+  --scene: url('../assets/scenes/clay.webp?no-inline');
+  --thumbnail: url('../assets/scenes/clay-small.webp?no-inline');
+  --portrait: url('../assets/scenes/clay-tall.webp?no-inline');
   color-scheme: light;
   --scene-floor: #e7d7c4;
   --rp-base: #f2eee5;
