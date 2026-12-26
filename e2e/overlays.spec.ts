@@ -272,3 +272,35 @@ test('clipboard timeout leaves the draft open and offers a manual way to copy', 
   await expect(dialog.getByRole('alert')).toHaveText(/Select the text and copy it from the editor/);
   await expect(editor).toHaveValue('Keep this line.');
 });
+
+test('reloading immediately keeps the latest draft text', async ({ page }) => {
+  await open(page, '/zen/');
+  await page.keyboard.press('Control+d');
+  await page.getByRole('button', { name: 'New draft', exact: true }).click();
+  const editor = page.getByRole('textbox', { name: 'Draft editor' });
+  await editor.fill('Keep this line.');
+  await page.reload();
+  await expect(page.locator('[data-typing-surface]')).toBeFocused();
+  await page.keyboard.press('Control+d');
+  await expect(editor).toHaveValue('Keep this line.');
+});
+
+test('deleting a draft elsewhere leaves pending text available to copy', async ({ page, context }) => {
+  await open(page, '/zen/');
+  await page.keyboard.press('Control+d');
+  await page.getByRole('button', { name: 'New draft', exact: true }).click();
+  const editor = page.getByRole('textbox', { name: 'Draft editor' });
+  await expect(editor).toBeVisible();
+  const other = await context.newPage();
+  await markSeen(other);
+  await other.clock.install();
+  await open(other, '/zen/');
+  await other.keyboard.press('Control+d');
+  await other.getByRole('button', { name: 'Delete draft', exact: true }).click();
+  await other.clock.fastForward(7600);
+  await editor.fill('Keep this line.');
+  await other.clock.fastForward(600);
+  await expect(other.getByText('Draft deleted.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('copy or download');
+  await expect(editor).toHaveValue('Keep this line.');
+});
