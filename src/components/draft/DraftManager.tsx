@@ -4,6 +4,7 @@ import {
   getAllDrafts,
   createDraft,
   updateDraft,
+  updateDraftBody,
   deleteDrafts,
   addSnapshot,
   restoreSnapshot,
@@ -29,7 +30,7 @@ import VersionHistory from './VersionHistory';
 import Scratchpad from './Scratchpad';
 import { IconCheck, IconClose, IconCopy, IconDownload, IconHistory, IconPlus, IconSearch, IconSliders } from '../icons';
 
-type PendingSave = { body: string; timer?: number };
+type PendingSave = { body: string };
 type DraftRemoval = { ids: Set<string>; previous: Draft | null; replacement: string | undefined; activeId: string | null; nextActiveId: string | null };
 
 interface DraftManagerProps {
@@ -105,6 +106,7 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
       if (reading || !available) return;
       reading = true;
       try {
+        const readingId = currentDraftRef.current?.id;
         const stored = await getAllDrafts();
         if (!active) return;
         const all = stored.map(draft => {
@@ -122,6 +124,13 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
           if (selected?.id === currentId && selected) setCurrentDraft(selected);
           else selectDraft(selected ?? null);
           setPrefs(getDraftPrefs());
+        } else if (current && current.id === readingId && !all.some(draft => draft.id === current.id)) {
+          // Another tab may finish deleting just after our write succeeds.
+          // Keep the editor open without recreating the deleted draft.
+          if (!savesRef.current.has(current.id)) {
+            savesRef.current.set(current.id, { body: current.body });
+            flagPersistError();
+          }
         } else if (currentId && currentId === getActiveDraftId() && !savesRef.current.has(currentId)) {
           // Only sync the draft Zen is writing. Keep local text that could
           // not be saved in preference to the older version from storage.
@@ -140,7 +149,7 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
     void refresh();
     const interval = window.setInterval(() => void refresh(), 2000);
     return () => { active = false; window.clearInterval(interval); };
-  }, [isOpen, loadAttempt, selectDraft]);
+  }, [isOpen, loadAttempt, selectDraft, flagPersistError]);
 
   const visibleDrafts = useMemo(
     () => removal ? drafts.filter(draft => !removal.ids.has(draft.id)) : drafts,
@@ -158,7 +167,6 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
   useEffect(() => () => {
     window.clearTimeout(removalTimer.current);
     window.clearTimeout(feedbackTimer.current);
-    for (const pending of savesRef.current.values()) window.clearTimeout(pending.timer);
   }, []);
 
   // Focus choreography for the full-screen overlay: move focus in on open
@@ -222,9 +230,8 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
   }, [isOpen]);
 
   const persistBody = useCallback(async (id: string, pending: PendingSave) => {
-    delete pending.timer;
     try {
-      await updateDraft(id, { body: pending.body });
+      await updateDraftBody(id, pending.body);
       if (savesRef.current.get(id) === pending) savesRef.current.delete(id);
     } catch {
       if (savesRef.current.get(id) === pending) flagPersistError();
@@ -240,9 +247,10 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
     setCopyStatus('idle');
     setExported(null);
     copyAttempt.current += 1;
-    window.clearTimeout(savesRef.current.get(id)?.timer);
-    const pending = { body, timer: window.setTimeout(() => void persistBody(id, pending), 1000) };
+    // Start the IndexedDB write now. A reload cancels delayed saves.
+    const pending = { body };
     savesRef.current.set(id, pending);
+    void persistBody(id, pending);
   }, [currentDraft, persistBody]);
 
   const handleCreateDraft = async () => {
@@ -345,7 +353,6 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
       try {
         await deleteDrafts(ids);
         for (const id of ids) {
-          window.clearTimeout(savesRef.current.get(id)?.timer);
           savesRef.current.delete(id);
         }
         setDrafts(prev => prev.filter(draft => !removing.has(draft.id)));
@@ -452,7 +459,6 @@ const DraftManager: React.FC<DraftManagerProps> = ({ isOpen, onClose }) => {
     if (!currentDraft) return;
     const { id, body } = currentDraft;
     const pending = savesRef.current.get(id);
-    window.clearTimeout(pending?.timer);
     try {
       const restored = await restoreSnapshot(id, snapshotId, body);
       if (pending && savesRef.current.get(id) === pending) savesRef.current.delete(id);
