@@ -107,6 +107,71 @@ describe('AmbientLayer startup', () => {
     expect(harness.frames.size).toBe(1);
   });
 
+  describe('with a worker to start the graphics', () => {
+    class FakeWorker {
+      static last: FakeWorker;
+      onmessage: ((event: { data: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      postMessage = vi.fn();
+      terminate = vi.fn();
+      constructor() { FakeWorker.last = this; }
+    }
+    const say = (data: string) => act(async () => FakeWorker.last.onmessage?.({ data }));
+    const typing = (on: boolean) => act(async () => {
+      if (on) document.documentElement.setAttribute('data-typing', 'on');
+      else document.documentElement.removeAttribute('data-typing');
+    });
+    beforeEach(() => {
+      vi.stubGlobal('Worker', FakeWorker);
+      vi.stubGlobal('OffscreenCanvas', class {});
+    });
+    afterEach(() => document.documentElement.removeAttribute('data-typing'));
+
+    it("opens the scene's own context only once the graphics are warm, then lets the worker go", async () => {
+      const harness = installWebGLHarness();
+      await mountAmbient();
+      await say('loaded');
+      expect(FakeWorker.last.postMessage).toHaveBeenCalledTimes(1);
+      expect(HTMLCanvasElement.prototype.getContext).not.toHaveBeenCalled();
+      expect(FakeWorker.last.terminate).not.toHaveBeenCalled();
+      await say('warm');
+      expect(harness.draws).toHaveLength(1);
+      expect(FakeWorker.last.terminate).toHaveBeenCalled();
+    });
+
+    it('still opens the scene when the worker fails', async () => {
+      const harness = installWebGLHarness();
+      await mountAmbient();
+      await act(async () => FakeWorker.last.onerror?.());
+      expect(harness.draws).toHaveLength(1);
+    });
+
+    it('starts neither the graphics nor the scene during a typing burst', async () => {
+      const harness = installWebGLHarness();
+      await mountAmbient();
+      await typing(true);
+      await say('loaded');
+      expect(FakeWorker.last.postMessage).not.toHaveBeenCalled();
+      await typing(false);
+      expect(FakeWorker.last.postMessage).toHaveBeenCalledTimes(1);
+      await typing(true);
+      await say('warm');
+      expect(harness.draws).toHaveLength(0);
+      await typing(false);
+      expect(harness.draws).toHaveLength(1);
+    });
+
+    it('never opens a scene that was unmounted while the worker was busy', async () => {
+      const harness = installWebGLHarness();
+      await mountAmbient();
+      await act(async () => root?.unmount());
+      root = null;
+      expect(FakeWorker.last.terminate).toHaveBeenCalled();
+      await say('warm');
+      expect(harness.draws).toHaveLength(0);
+    });
+  });
+
   it('keeps the aspect ratio on large displays and restores phone resolution on resize', async () => {
     const harness = installWebGLHarness();
     await mountAmbient();
