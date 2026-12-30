@@ -3,6 +3,7 @@ import { useSettings } from '../hooks/useSettings';
 import { useMotionPreference } from '../hooks/useMotionPreference';
 import { AmbientRenderer, resolveColor, type AmbientPalette } from '../lib/ambient/renderer';
 import { THEME_INDEX } from '../lib/ambient/shader';
+import { warmGraphics } from '../lib/ambient/warm';
 import type { ThemeName } from '../utils/storage';
 import { feel, onFeel, type FeelDetail } from '../utils/feel';
 import { motionAllowed } from '../utils/motion';
@@ -171,21 +172,27 @@ const AmbientLayer: React.FC = () => {
   useEffect(() => {
     const root = document.documentElement;
     const isTyping = () => root.getAttribute('data-typing') === 'on';
-    if (!isTyping()) return connect();
-
-    // Creating a WebGL context can block the main thread. Keep the CSS scene
-    // in place if idle hydration happens during a typing burst.
-    let disconnect: ReturnType<typeof connect>;
-    const observer = new MutationObserver(() => {
-      if (isTyping()) return;
-      observer.disconnect();
-      disconnect = connect();
-    });
-    observer.observe(root, { attributeFilter: ['data-typing'] });
-    return () => {
-      observer.disconnect();
-      disconnect?.();
+    const cleanups: Array<() => void> = [];
+    // Starting WebGL can hold up the next paint. Keep the CSS scene in place
+    // if idle hydration happens during a typing burst.
+    const whenQuiet = (next: () => void) => {
+      if (!isTyping()) {
+        next();
+        return;
+      }
+      const observer = new MutationObserver(() => {
+        if (isTyping()) return;
+        observer.disconnect();
+        next();
+      });
+      observer.observe(root, { attributeFilter: ['data-typing'] });
+      cleanups.push(() => observer.disconnect());
     };
+    cleanups.push(warmGraphics(whenQuiet, () => {
+      const disconnect = connect();
+      if (disconnect) cleanups.push(disconnect);
+    }));
+    return () => cleanups.forEach(cleanup => cleanup());
   }, []);
 
   useEffect(() => {

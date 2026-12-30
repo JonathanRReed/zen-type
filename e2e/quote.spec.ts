@@ -189,6 +189,15 @@ test('Enter brings the next quote once one is finished, and does nothing before'
   await expectProgress(page, 0, 0);
 });
 
+test('the server-rendered passage has the same text structure as the hydrated one', async ({ page }) => {
+  await open(page, '/');
+  const parts = (selector: string) => page.locator(selector).evaluate(el => ({
+    now: el.querySelector('.q-now')?.textContent,
+    text: el.textContent,
+  }));
+  expect(await parts('.quote-boot .passage-text')).toEqual(await parts('astro-island .passage-text'));
+});
+
 test('a wrong key does not reflow the passage, and the caret follows the cursor', async ({ page }) => {
   // Reduced motion makes the caret move without a transition, so its position
   // can be read straight away. Software WebGL draws too few frames a second
